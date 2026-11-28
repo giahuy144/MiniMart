@@ -1,85 +1,153 @@
-.app-root {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
 .app-navbar {
   position: sticky;
   top: 0;
   z-index: 50;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  padding: calc(10px + env(safe-area-inset-top)) var(--space-6) 10px;
+  box-shadow: var(--shadow-sm);
   display: flex;
-  min-height: 72px;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: env(safe-area-inset-top) max(24px, calc((100vw - 1180px) / 2)) 0;
-  background: #fff;
-  border-bottom: 1px solid #e3e9e3;
+  gap: var(--space-4);
+  flex-wrap: wrap;
 }
+
 .brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: #24352a;
-  font:
-    600 21px var(--font-family);
+  text-decoration: none;
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.4;
 }
+
 .brand-mark {
-  display: grid;
   width: 34px;
   height: 34px;
-  place-items: center;
-  background: #2f6744;
-  color: white;
-  font:
-    20px var(--font-family);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 16px;
 }
-nav,
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+nav a:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+nav a.active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+nav a b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .account {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
-nav a,
+
+.account span {
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 6px 10px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+
 .account a {
-  color: #647168;
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
-.active,
-nav a:hover {
-  color: #2f6744;
+
+.account a:hover {
+  background: var(--bg-subtle);
 }
-nav b {
-  padding: 4px 6px;
-  background: #e8f1e9;
-  color: #2f6744;
+
+.account a:last-child {
+  background: var(--color-primary);
+  color: #ffffff;
+  border-color: var(--color-primary);
 }
-.account {
-  font-size: 13px;
-  color: #647168;
+
+.account a:last-child:hover {
+  background: var(--color-primary-dark);
 }
-.account button,
-.account > a:last-child {
-  padding: 10px 13px;
-  border: 0;
-  background: #2f6744;
-  color: #fff;
+
+.account button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  border: none;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--transition-fast);
 }
-.app-root main {
-  flex: 1;
-  background: #f7f8f5;
+
+.account button:hover {
+  background: var(--color-primary-dark);
 }
-@media (max-width: 780px) {
+
+@media (max-width: 768px) {
   .app-navbar {
-    flex-wrap: wrap;
-    padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
-  }
-  nav {
-    order: 3;
-    width: 100%;
-    gap: 16px;
-    overflow: auto;
+    padding: calc(8px + env(safe-area-inset-top)) var(--space-4) 8px;
+    gap: var(--space-2);
   }
   .account span {
     display: none;

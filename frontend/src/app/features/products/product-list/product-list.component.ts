@@ -1,4 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, HostListener, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -92,8 +92,41 @@ export class ProductListComponent {
   ];
   readonly products = signal<StoreProduct[]>(this.loadProducts());
   readonly selectedProduct = signal<StoreProduct | null>(null);
+  readonly detailQty = signal(1);
   readonly showAddForm = signal(false);
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    this.selectedProduct.set(null);
+    this.showAddForm.set(false);
+  }
+
+  openProductDetail(product: StoreProduct): void {
+    this.selectedProduct.set(product);
+    this.detailQty.set(1);
+    this.activeImageIndex.set(0);
+  }
+
+  getProductImages(product: StoreProduct): string[] {
+    const imgs = (product as StoreProduct & { images?: string[] }).images;
+    if (imgs && imgs.length > 0) return imgs;
+    return product.imageUrl ? [product.imageUrl] : [];
+  }
+
+  changeDetailQty(delta: number): void {
+    this.detailQty.update((q) => Math.max(1, q + delta));
+  }
+
+  addDetailToCart(product: StoreProduct): void {
+    const qty = this.detailQty();
+    for (let i = 0; i < qty; i++) {
+      this.addToCart(product);
+    }
+    this.selectedProduct.set(null);
+  }
   readonly imagePreview = signal('');
+  readonly imagePreviews = signal<string[]>([]);
+  readonly activeImageIndex = signal(0);
   readonly isAdmin = computed(() => this.auth.userRole() === 'Admin');
   newProduct: StoreProduct = this.emptyProduct();
   readonly filteredProducts = computed(() => {
@@ -117,21 +150,34 @@ export class ProductListComponent {
   openAddForm(): void {
     this.newProduct = this.emptyProduct();
     this.imagePreview.set('');
+    this.imagePreviews.set([]);
     this.showAddForm.set(true);
+  }
+
+  removePreviewImage(index: number): void {
+    this.imagePreviews.update((list) => list.filter((_, i) => i !== index));
+    const updated = this.imagePreviews();
+    this.imagePreview.set(updated[0] ?? '');
+    this.newProduct = { ...this.newProduct, imageUrl: updated[0] ?? '', images: updated } as StoreProduct;
   }
 
   onImageSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const image = String(reader.result ?? '');
-      this.imagePreview.set(image);
-      this.newProduct = { ...this.newProduct, imageUrl: image };
-    };
-    reader.readAsDataURL(file);
+    const files = Array.from(input.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    for (const file of files) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const image = String(reader.result ?? '');
+        if (!image) return;
+        this.imagePreviews.update((list) => [...list, image]);
+        const updated = this.imagePreviews();
+        this.imagePreview.set(updated[0] ?? '');
+        this.newProduct = { ...this.newProduct, imageUrl: updated[0] ?? '', images: updated } as StoreProduct;
+      };
+      reader.readAsDataURL(file);
+    }
+    input.value = '';
   }
 
   saveProduct(): void {

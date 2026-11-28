@@ -40,7 +40,7 @@
   <div class="product-grid">
     @for (p of filteredProducts(); track p.id) {
       <article class="product-card">
-        <button class="product-art product-image-button" [class]="'product-art product-image-button ' + p.tone" type="button" (click)="selectedProduct.set(p)" [attr.aria-label]="'Xem chi tiết ' + p.name">
+        <button class="product-art product-image-button" [class]="'product-art product-image-button ' + p.tone" type="button" (click)="openProductDetail(p)" [attr.aria-label]="'Xem chi tiết ' + p.name">
           @if (p.imageUrl) { <img [src]="p.imageUrl" [alt]="p.name" /> }
           @else { <span>{{ p.mark }}</span><small>{{ p.unit }}</small> }
         </button>
@@ -65,14 +65,76 @@
 
   @if (selectedProduct(); as product) {
     <div class="modal-backdrop" (click)="selectedProduct.set(null)">
-      <section class="product-modal" role="dialog" aria-modal="true" aria-label="Chi tiết sản phẩm" (click)="$event.stopPropagation()">
+      <section class="product-modal detail-dialog" role="dialog" aria-modal="true" aria-label="Chi tiết sản phẩm" (click)="$event.stopPropagation()">
         <button class="modal-close" type="button" aria-label="Đóng" (click)="selectedProduct.set(null)">×</button>
-        <div class="detail-art" [class]="'detail-art ' + product.tone">
-          @if (product.imageUrl) { <img [src]="product.imageUrl" [alt]="product.name" /> } @else { <span>{{ product.mark }}</span><small>{{ product.unit }}</small> }
+        <div class="detail-grid">
+          <div class="detail-media">
+            <div class="detail-art" [class]="'detail-art ' + product.tone">
+              @if (getProductImages(product).length > 0) {
+                <img [src]="getProductImages(product)[activeImageIndex()] || getProductImages(product)[0]" [alt]="product.name" />
+              } @else {
+                <span>{{ product.mark }}</span><small>{{ product.unit }}</small>
+              }
+            </div>
+            <div class="detail-thumbs">
+              @if (getProductImages(product).length > 0) {
+                @for (img of getProductImages(product); track $index) {
+                  <button type="button" class="detail-thumb" [class.active]="activeImageIndex() === $index" (click)="activeImageIndex.set($index)">
+                    <img [src]="img" [alt]="product.name + ' ' + ($index + 1)" />
+                  </button>
+                }
+              } @else {
+                <div class="detail-thumb active" [class]="'detail-thumb active ' + product.tone">
+                  <span>{{ product.mark }}</span>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="detail-info">
+            <h2 class="detail-title">{{ product.name }}</h2>
+            <p class="detail-sku">Mã sản phẩm: {{ product.id }} · {{ product.category }}</p>
+
+            <div class="detail-price-box">
+              <div class="detail-row">
+                <span class="detail-label">Giá bán</span>
+                <div class="detail-price-wrap">
+                  <strong class="detail-price">{{ product.price | currency: 'VND' : 'symbol' : '1.0-0' }}</strong>
+                  <small class="detail-vat">Giá sản phẩm đã gồm VAT và chưa gồm phí vận chuyển (nếu có)</small>
+                </div>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Tình trạng</span>
+                <span class="mm-badge mm-badge-success">Còn hàng</span>
+              </div>
+            </div>
+
+            <div class="detail-row detail-shipping">
+              <span class="detail-label">Vận chuyển</span>
+              <span>Miễn phí giao hàng cho đơn từ 300.000đ.</span>
+            </div>
+
+            <div class="detail-row">
+              <span class="detail-label">Chọn loại</span>
+              <span class="detail-unit-pill">{{ product.unit }}</span>
+            </div>
+
+            <div class="detail-row">
+              <span class="detail-label">Số lượng</span>
+              <div class="detail-qty">
+                <button type="button" (click)="changeDetailQty(-1)" aria-label="Giảm số lượng">−</button>
+                <span>{{ detailQty() }}</span>
+                <button type="button" (click)="changeDetailQty(1)" aria-label="Tăng số lượng">+</button>
+              </div>
+            </div>
+
+            <p class="detail-description">{{ product.description || 'Sản phẩm chất lượng được tuyển chọn cho nhu cầu mua sắm hằng ngày.' }}</p>
+
+            <button class="detail-add-btn" type="button" (click)="addDetailToCart(product)">
+              {{ auth.userRole() === 'Cashier' ? 'THÊM VÀO ĐƠN POS' : 'THÊM VÀO GIỎ' }}
+            </button>
+          </div>
         </div>
-        <p class="product-category">{{ product.category }}</p><h2>{{ product.name }}</h2>
-        <p class="detail-description">{{ product.description || 'Sản phẩm chất lượng được tuyển chọn cho nhu cầu mua sắm hằng ngày.' }}</p>
-        <div class="detail-footer"><strong>{{ product.price | currency: 'VND' : 'symbol' : '1.0-0' }}</strong><button class="add-button" type="button" (click)="addToCart(product)">{{ auth.userRole() === 'Cashier' ? 'Thêm vào đơn POS' : 'Thêm vào giỏ' }}</button></div>
       </section>
     </div>
   }
@@ -86,7 +148,18 @@
           <label>Tên sản phẩm<input name="name" [(ngModel)]="newProduct.name" required /></label>
           <div class="form-row"><label>Danh mục<input name="category" [(ngModel)]="newProduct.category" required placeholder="Ví dụ: Đồ uống" /></label><label>Đơn vị<input name="unit" [(ngModel)]="newProduct.unit" required placeholder="Ví dụ: Chai 500ml" /></label></div>
           <label>Giá bán (VNĐ)<input name="price" type="number" min="1" [(ngModel)]="newProduct.price" required /></label>
-          <label class="image-upload">Hình ảnh sản phẩm<input type="file" accept="image/*" (change)="onImageSelected($event)" />@if (imagePreview()) { <img class="image-preview" [src]="imagePreview()" alt="Ảnh xem trước sản phẩm" /> } @else { <span>Chọn ảnh từ thiết bị của bạn</span> }</label>
+          <label class="image-upload">Hình ảnh sản phẩm (chọn được nhiều ảnh)<input type="file" accept="image/*" multiple (change)="onImageSelected($event)" />
+            @if (imagePreviews().length > 0) {
+              <div class="upload-preview-grid">
+                @for (img of imagePreviews(); track $index) {
+                  <div class="upload-preview-item">
+                    <img [src]="img" alt="Ảnh xem trước sản phẩm" />
+                    <button type="button" class="remove-img-btn" (click)="$event.preventDefault(); removePreviewImage($index)" aria-label="Xóa ảnh">×</button>
+                  </div>
+                }
+              </div>
+            } @else { <span>Chọn một hoặc nhiều ảnh từ thiết bị của bạn</span> }
+          </label>
           <label>Mô tả<textarea name="description" rows="3" [(ngModel)]="newProduct.description"></textarea></label>
           <div class="form-actions"><button type="button" class="cancel-button" (click)="showAddForm.set(false)">Hủy</button><button class="admin-add-button" type="submit" [disabled]="productForm.invalid">Lưu sản phẩm</button></div>
         </form>

@@ -1,24 +1,288 @@
-@use 'app/shared/design-tokens.scss';
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource/be-vietnam-pro/800.css';
+
 :root {
   --font-family: 'Be Vietnam Pro', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif;
-  --font-mono: ui-monospace, monospace;
+
+  /* Brand & Accent */
+  --color-primary: #176b42;
+  --color-primary-dark: #104a31;
+  --color-primary-soft: #eaf1e7;
+  --color-primary-border: #b7d3c2;
+
+  /* Surfaces & Borders */
+  --bg-page: #f6f7f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f6ef;
+  --border-color: #dce5da;
+  --border-strong: #c4d1c1;
+
+  /* Text */
+  --text-primary: #1e3527;
+  --text-secondary: #607065;
+  --text-muted: #849087;
+
+  /* Status */
+  --color-success: #176b42;
+  --color-success-bg: #eaf1e7;
+  --color-warning: #946515;
+  --color-warning-bg: #f0dfb8;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fee2e2;
+
+  /* Spacing scale (4/8/16/24/32) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius & Shadow */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 3px rgba(16, 74, 49, 0.06);
+  --shadow-md: 0 8px 24px rgba(16, 74, 49, 0.10);
+  --transition-fast: 180ms ease;
 }
-body {
-  margin: 0;
-  font-family: var(--font-family);
-  line-height: 1.5;
-  background: #f7f8f5;
-  color: #202a24;
-  -webkit-font-smoothing: antialiased;
-}
-* {
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
-a {
-  text-decoration: none;
-  color: inherit;
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-family);
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--text-primary);
+  background-color: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
 }
+
 button,
-input {
-  font: inherit;
+input,
+select,
+textarea {
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+/* Layout Container */
+.mm-container {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+/* Shared Card */
+.mm-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-6);
+}
+
+/* Shared Buttons (min 40px touch target) */
+.mm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast);
+  text-decoration: none;
+}
+
+.mm-btn:disabled,
+.mm-btn.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.mm-btn-primary {
+  background-color: var(--color-primary);
+  color: #ffffff;
+}
+.mm-btn-primary:hover:not(:disabled) {
+  background-color: var(--color-primary-dark);
+}
+
+.mm-btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.mm-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
+}
+
+.mm-btn-danger {
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-color: #fecaca;
+}
+.mm-btn-danger:hover:not(:disabled) {
+  background-color: #fecaca;
+}
+
+/* Shared Inputs */
+.mm-input,
+.mm-select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.4;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.mm-input:focus,
+.mm-select:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(23, 107, 66, 0.15);
+}
+
+.mm-field-error {
+  margin-top: var(--space-1);
+  font-size: 13px;
+  color: var(--color-danger);
+  line-height: 1.4;
+}
+
+/* Shared Table */
+.mm-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.mm-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.mm-table th {
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.mm-table td {
+  padding: 12px 16px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: middle;
+}
+
+.mm-table tbody tr:hover {
+  background: #f9fbf8;
+}
+
+.mm-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared Badges */
+.mm-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mm-badge-success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.mm-badge-warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.mm-badge-danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+/* Shared Modal */
+.mm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(16, 74, 49, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.mm-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-6);
+}
+
+/* Empty & Loading States */
+.mm-empty {
+  text-align: center;
+  padding: var(--space-8) var(--space-4);
+  color: var(--text-secondary);
+}
+
+.mm-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border-color);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: mm-spin 0.7s linear infinite;
+  margin: 0 auto;
+}
+
+@keyframes mm-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
