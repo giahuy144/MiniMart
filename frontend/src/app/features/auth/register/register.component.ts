@@ -13,7 +13,6 @@ import { RegisterRequest } from '../../../core/models/auth.model';
 })
 export class RegisterComponent {
   form = {
-    username: '',
     fullName: '',
     email: '',
     phoneNumber: '',
@@ -31,7 +30,6 @@ export class RegisterComponent {
     this.errorMsg.set('');
     this.successMsg.set('');
     if (
-      !this.form.username.trim() ||
       !this.form.fullName.trim() ||
       !this.form.email.trim() ||
       !this.form.phoneNumber.trim()
@@ -49,7 +47,6 @@ export class RegisterComponent {
     }
     this.isLoading.set(true);
     const payload: RegisterRequest = {
-      username: this.form.username.trim(),
       fullName: this.form.fullName.trim(),
       email: this.form.email.trim().toLowerCase(),
       phoneNumber: this.form.phoneNumber.trim(),

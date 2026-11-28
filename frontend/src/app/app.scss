@@ -4,12 +4,15 @@
   flex-direction: column;
 }
 .app-navbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
   display: flex;
   min-height: 72px;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 0 max(24px, calc((100vw - 1180px) / 2));
+  padding: env(safe-area-inset-top) max(24px, calc((100vw - 1180px) / 2)) 0;
   background: #fff;
   border-bottom: 1px solid #e3e9e3;
 }
@@ -19,8 +22,7 @@
   gap: 10px;
   color: #24352a;
   font:
-    600 21px Georgia,
-    serif;
+    600 21px var(--font-family);
 }
 .brand-mark {
   display: grid;
@@ -30,8 +32,7 @@
   background: #2f6744;
   color: white;
   font:
-    20px Georgia,
-    serif;
+    20px var(--font-family);
 }
 nav,
 .account {
@@ -72,7 +73,7 @@ nav b {
 @media (max-width: 780px) {
   .app-navbar {
     flex-wrap: wrap;
-    padding: 14px 18px;
+    padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
   }
   nav {
     order: 3;

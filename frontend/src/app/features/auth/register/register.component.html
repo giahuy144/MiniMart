@@ -17,19 +17,9 @@
           <label>Họ và tên</label
           ><input
             class="form-input"
-            placeholder="Nguyễn Minh Anh"
+            placeholder="Họ và tên"
             [(ngModel)]="form.fullName"
             name="fullName"
-            required
-          />
-        </div>
-        <div class="form-group">
-          <label>Tên đăng nhập</label
-          ><input
-            class="form-input"
-            placeholder="minhanh"
-            [(ngModel)]="form.username"
-            name="username"
             required
           />
         </div>
@@ -40,7 +30,7 @@
           ><input
             type="email"
             class="form-input"
-            placeholder="ban@email.com"
+            placeholder="Email"
             [(ngModel)]="form.email"
             name="email"
             required
@@ -52,7 +42,7 @@
           ><input
             type="tel"
             class="form-input"
-            placeholder="0901 234 567"
+            placeholder="Số điện thoại"
             [(ngModel)]="form.phoneNumber"
             name="phoneNumber"
             required
@@ -65,6 +55,7 @@
           ><input
             type="password"
             class="form-input"
+            placeholder="Mật khẩu"
             [(ngModel)]="form.password"
             name="password"
             required
@@ -76,6 +67,7 @@
           ><input
             type="password"
             class="form-input"
+            placeholder="Xác nhận mật khẩu"
             [(ngModel)]="form.confirmPassword"
             name="confirmPassword"
             required

@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 interface StockItem {
   id: string; sku: string; name: string; category: string;
   quantity: number; unit: string; minimum: number; updatedAt: string;
+  costPrice?: number; sellPrice?: number; isManual?: boolean;
 }
 
 const STOCK_KEY = 'minimart_stock_items';
@@ -30,6 +31,20 @@ export class StockListComponent {
   readonly quantityToReceive = signal(1);
   readonly supplier = signal('');
   readonly receiptNote = signal('');
+
+  readonly productModalOpen = signal(false);
+  readonly editingProductId = signal<string | null>(null);
+  readonly productError = signal('');
+  readonly productForm = signal({
+    name: '',
+    sku: '',
+    category: 'Đồ uống',
+    unit: 'cái',
+    quantity: 0,
+    costPrice: 0,
+    sellPrice: 0,
+    minimum: 10,
+  });
   readonly receivedCount = computed(() => this.items().length);
   readonly safeCount = computed(() => this.items().filter(item => item.quantity > item.minimum).length);
   readonly lowCount = computed(() => this.items().filter(item => item.quantity > 0 && item.quantity <= item.minimum).length);
@@ -59,6 +74,103 @@ export class StockListComponent {
     receipts.unshift({ productId: id, quantity: amount, supplier: this.supplier().trim(), note: this.receiptNote().trim(), urgent: this.urgentReceipt(), createdAt: timestamp });
     localStorage.setItem('minimart_stock_receipts', JSON.stringify(receipts));
     this.receiptOpen.set(false);
+  }
+
+  openProductModal(item?: StockItem): void {
+    this.productError.set('');
+    if (item) {
+      this.editingProductId.set(item.id);
+      this.productForm.set({
+        name: item.name,
+        sku: item.sku,
+        category: item.category,
+        unit: item.unit,
+        quantity: item.quantity,
+        costPrice: item.costPrice ?? 0,
+        sellPrice: item.sellPrice ?? 0,
+        minimum: item.minimum,
+      });
+    } else {
+      this.editingProductId.set(null);
+      this.productForm.set({
+        name: '',
+        sku: '',
+        category: 'Đồ uống',
+        unit: 'cái',
+        quantity: 0,
+        costPrice: 0,
+        sellPrice: 0,
+        minimum: 10,
+      });
+    }
+    this.productModalOpen.set(true);
+  }
+
+  updateProductField<K extends keyof ReturnType<typeof this.productForm>>(
+    field: K,
+    value: ReturnType<typeof this.productForm>[K],
+  ): void {
+    this.productForm.update(f => ({ ...f, [field]: value }));
+  }
+
+  saveProduct(): void {
+    const f = this.productForm();
+    const name = (f.name || '').trim().normalize('NFC');
+    if (!name) {
+      this.productError.set('Vui lòng nhập tên sản phẩm.');
+      return;
+    }
+    const quantity = Number(f.quantity);
+    const costPrice = Number(f.costPrice);
+    const sellPrice = Number(f.sellPrice);
+    const minimum = Number(f.minimum);
+
+    if (
+      Number.isNaN(quantity) || quantity < 0 ||
+      Number.isNaN(costPrice) || costPrice < 0 ||
+      Number.isNaN(sellPrice) || sellPrice < 0 ||
+      Number.isNaN(minimum) || minimum < 0
+    ) {
+      this.productError.set('Số lượng, giá nhập, giá bán và ngưỡng cảnh báo phải là số không âm.');
+      return;
+    }
+
+    const sku = (f.sku || '').trim().normalize('NFC') || `SKU-${Date.now().toString().slice(-6)}`;
+    const category = (f.category || '').trim().normalize('NFC') || 'Khác';
+    const unit = (f.unit || '').trim().normalize('NFC') || 'cái';
+    const timestamp = new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+    const editId = this.editingProductId();
+
+    const updated = editId
+      ? this.items().map(item => item.id === editId
+          ? { ...item, name, sku, category, unit, quantity, costPrice, sellPrice, minimum, updatedAt: timestamp }
+          : item)
+      : [
+          {
+            id: `manual-${Date.now()}`,
+            sku,
+            name,
+            category,
+            quantity,
+            unit,
+            minimum,
+            costPrice,
+            sellPrice,
+            updatedAt: timestamp,
+            isManual: true,
+          },
+          ...this.items(),
+        ];
+
+    this.items.set(updated);
+    localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
+    this.productModalOpen.set(false);
+  }
+
+  deleteProduct(id: string): void {
+    const updated = this.items().filter(item => item.id !== id);
+    this.items.set(updated);
+    localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
   }
 
   private loadItems(): StockItem[] {

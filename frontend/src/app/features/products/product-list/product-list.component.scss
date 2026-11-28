@@ -25,9 +25,8 @@
   max-width: 650px;
   margin: 0;
   font:
-    500 clamp(38px, 5vw, 58px)/1.04 Georgia,
-    serif;
-  letter-spacing: -1.8px;
+    700 clamp(32px, 4.5vw, 52px)/1.25 var(--font-family);
+  letter-spacing: 0;
 }
 .intro-copy {
   max-width: 530px;
@@ -121,8 +120,7 @@
 .section-heading h2 {
   margin: 0;
   font:
-    500 26px Georgia,
-    serif;
+    600 26px/1.3 var(--font-family);
 }
 .section-heading span {
   color: #758078;
@@ -146,8 +144,8 @@
 .product-modal { position: relative; width: min(520px, 100%); max-height: min(90vh, 850px); overflow: auto; padding: 28px; background: #fff; color: #24352a; box-shadow: 0 24px 80px rgb(0 0 0 / 20%); }
 .modal-close { position: absolute; top: 12px; right: 14px; width: 36px; height: 36px; border: 0; background: #f1f4f0; color: #24352a; font-size: 24px; cursor: pointer; }
 .detail-art { height: 230px; margin: -28px -28px 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #314739; }
-.detail-art span { font: 34px Georgia, serif; }
-.product-modal h2 { margin: 4px 35px 12px 0; font: 500 26px Georgia, serif; }
+.detail-art span { font: 34px var(--font-family); }
+.product-modal h2 { margin: 4px 35px 12px 0; font: 600 26px/1.3 var(--font-family); }
 .detail-description { color: #657168; line-height: 1.6; }
 .detail-footer, .form-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 22px; }
 .detail-footer strong { color: #2f6744; font-size: 20px; }
@@ -172,8 +170,7 @@
 }
 .product-art span {
   font:
-    34px Georgia,
-    serif;
+    34px var(--font-family);
 }
 .product-art small {
   font-size: 12px;

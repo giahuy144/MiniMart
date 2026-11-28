@@ -6,7 +6,7 @@
   padding: 20px;
   background: #0f172a;
   color: #f8fafc;
-  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-family: var(--font-family);
 
   .pos-scan-area {
     display: flex;

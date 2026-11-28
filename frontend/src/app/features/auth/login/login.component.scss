@@ -21,14 +21,12 @@
   background: #2f6744;
   color: #fff;
   font:
-    24px Georgia,
-    serif;
+    24px var(--font-family);
 }
 .auth-header h1 {
   margin: 0;
   font:
-    500 34px Georgia,
-    serif;
+    500 34px var(--font-family);
 }
 .auth-header p,
 .footer {

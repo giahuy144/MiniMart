@@ -5,7 +5,7 @@
       <p class="page-subtitle">Theo dõi định mức tồn tối thiểu và tạo phiếu nhập hàng.</p>
     </div>
     <div class="action-buttons" id="stock-intake">
-      <button class="btn btn-outline" type="button">Kiểm kê kho</button>
+      <button class="btn btn-outline" type="button" (click)="openProductModal()">+ Thêm sản phẩm</button>
       <button class="btn btn-primary" type="button" (click)="openReceipt()">+ Tạo phiếu nhập hàng</button>
     </div>
   </div>
@@ -31,6 +31,10 @@
           @if (item.quantity === 0) { <button class="btn-action-danger" type="button" (click)="openReceipt(item, true)">Nhập khẩn cấp</button> }
           @else if (item.quantity <= item.minimum) { <button class="btn-action-primary" type="button" (click)="openReceipt(item)">Nhập kho</button> }
           @else { <button class="btn-action" type="button" (click)="openReceipt(item)">Nhập kho</button> }
+          @if (item.isManual) {
+            <button class="btn-action" type="button" (click)="openProductModal(item)">Sửa</button>
+            <button class="btn-action-danger" type="button" (click)="deleteProduct(item.id)">Xóa</button>
+          }
         </td>
       </tr>
     } @empty { <tr><td colspan="8" class="empty-stock">Chưa có mặt hàng trong kho.</td></tr> }</tbody>
@@ -56,6 +60,48 @@
           <label>Nhà cung cấp<input name="supplier" [ngModel]="supplier()" (ngModelChange)="supplier.set($event)" placeholder="Nhập tên nhà cung cấp" /></label>
           <label>Ghi chú<textarea name="note" rows="3" [ngModel]="receiptNote()" (ngModelChange)="receiptNote.set($event)" placeholder="Số chứng từ hoặc ghi chú thêm"></textarea></label>
           <div class="dialog-actions"><button type="button" class="cancel-button" (click)="receiptOpen.set(false)">Hủy</button><button type="submit" class="save-receipt" [disabled]="receiptForm.invalid || !selectedProductId()">{{ urgentReceipt() ? 'Xác nhận nhập khẩn cấp' : 'Lưu phiếu nhập' }}</button></div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (productModalOpen()) {
+    <div class="dialog-backdrop" (click)="productModalOpen.set(false)">
+      <section class="receipt-dialog" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" (click)="$event.stopPropagation()">
+        <button class="dialog-close" type="button" aria-label="Đóng" (click)="productModalOpen.set(false)">×</button>
+        <p class="dialog-eyebrow">QUẢN LÝ KHO SẢN PHẨM</p>
+        <h2 id="product-modal-title">{{ editingProductId() ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm mới' }}</h2>
+        <p class="dialog-description">Nhập thông tin sản phẩm để theo dõi tồn kho và cảnh báo định mức.</p>
+        @if (productError()) { <p style="color:#b91c1c;font-size:13px;margin:0 0 12px;font-weight:600">{{ productError() }}</p> }
+        <form (ngSubmit)="saveProduct()">
+          <label>Tên sản phẩm *
+            <input name="pName" [ngModel]="productForm().name" (ngModelChange)="updateProductField('name', $event)" placeholder="Ví dụ: Sữa tươi Vinamilk 1L" required />
+          </label>
+          <label>Mã sản phẩm / SKU (để trống sẽ tự sinh)
+            <input name="pSku" [ngModel]="productForm().sku" (ngModelChange)="updateProductField('sku', $event)" placeholder="Ví dụ: SKU-MILK-02" />
+          </label>
+          <label>Danh mục
+            <input name="pCategory" [ngModel]="productForm().category" (ngModelChange)="updateProductField('category', $event)" placeholder="Ví dụ: Đồ uống, Trái cây..." />
+          </label>
+          <label>Đơn vị tính
+            <input name="pUnit" [ngModel]="productForm().unit" (ngModelChange)="updateProductField('unit', $event)" placeholder="cái, hộp, kg, chai..." />
+          </label>
+          <label>Số lượng tồn ban đầu
+            <input name="pQty" type="number" min="0" step="1" [ngModel]="productForm().quantity" (ngModelChange)="updateProductField('quantity', $event)" />
+          </label>
+          <label>Giá nhập (VNĐ)
+            <input name="pCost" type="number" min="0" step="100" [ngModel]="productForm().costPrice" (ngModelChange)="updateProductField('costPrice', $event)" />
+          </label>
+          <label>Giá bán (VNĐ)
+            <input name="pSell" type="number" min="0" step="100" [ngModel]="productForm().sellPrice" (ngModelChange)="updateProductField('sellPrice', $event)" />
+          </label>
+          <label>Ngưỡng cảnh báo tồn thấp
+            <input name="pMin" type="number" min="0" step="1" [ngModel]="productForm().minimum" (ngModelChange)="updateProductField('minimum', $event)" />
+          </label>
+          <div class="dialog-actions">
+            <button type="button" class="cancel-button" (click)="productModalOpen.set(false)">Hủy</button>
+            <button type="submit" class="save-receipt">Lưu</button>
+          </div>
         </form>
       </section>
     </div>

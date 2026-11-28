@@ -1,11 +1,12 @@
 @use 'app/shared/design-tokens.scss';
 :root {
-  --font-family: 'Aptos', 'Segoe UI', system-ui, sans-serif;
+  --font-family: 'Be Vietnam Pro', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif;
   --font-mono: ui-monospace, monospace;
 }
 body {
   margin: 0;
   font-family: var(--font-family);
+  line-height: 1.5;
   background: #f7f8f5;
   color: #202a24;
   -webkit-font-smoothing: antialiased;
