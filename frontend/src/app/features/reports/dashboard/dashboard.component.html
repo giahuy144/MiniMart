@@ -1,101 +1,186 @@
 <div class="reports-page">
   <div class="reports-header">
     <div>
-      <h2 class="title">Báo cáo hoạt động & doanh thu</h2>
+      <div class="title-row">
+        <h2 class="title">Báo cáo hoạt động & doanh thu</h2>
+        @if (isDemoMode) {
+          <span class="demo-pill">Dữ liệu demo</span>
+        }
+      </div>
       <p class="subtitle">Tổng hợp dữ liệu từ đơn hàng, tồn kho, khách hàng và khuyến mãi</p>
     </div>
     <div class="export-actions">
-      <div class="date-range-picker">
-        <span>📅 Hôm nay: 01/11/2026</span>
+      <div class="range-tabs" role="group" aria-label="Chọn khoảng thời gian">
+        <button type="button" class="range-btn" [class.active]="range() === 'today'" (click)="range.set('today')">Hôm nay</button>
+        <button type="button" class="range-btn" [class.active]="range() === '7d'" (click)="range.set('7d')">7 ngày</button>
+        <button type="button" class="range-btn" [class.active]="range() === '30d'" (click)="range.set('30d')">30 ngày</button>
       </div>
-      <button class="btn btn-export" type="button">📊 Xuất Excel</button>
-      <button class="btn btn-export" type="button">📄 Xuất PDF</button>
+      <button type="button" class="mm-btn mm-btn-primary btn-export-csv" (click)="exportCsv()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        Xuất CSV
+      </button>
     </div>
   </div>
+
+  @if (exportMsg()) {
+    <div class="export-toast" role="status">{{ exportMsg() }}</div>
+  }
 
   <!-- KPI Row -->
   <div class="kpi-grid">
-    <div class="kpi-card">
-      <span class="label">Tổng doanh thu thực tế</span>
-      <span class="val text-emerald">14.850.000₫</span>
-      <span class="trend">▲ +12.4% so với hôm qua</span>
+    @for (kpi of kpis(); track kpi.label) {
+      <div class="kpi-card">
+        <span class="label">{{ kpi.label }}</span>
+        <span class="val" [class]="'val tone-' + kpi.tone">{{ kpi.value }}</span>
+        <span class="trend" [class.negative]="!kpi.positive">{{ kpi.trend }}</span>
+      </div>
+    }
+  </div>
+
+  <!-- Charts Row: Revenue SVG + Payment Donut SVG -->
+  <div class="chart-grid">
+    <div class="report-box">
+      <div class="box-header">
+        <h3 class="box-title">Doanh thu theo thời gian</h3>
+        <span class="box-sub">Đơn vị: VNĐ</span>
+      </div>
+      <div class="svg-chart-wrap">
+        <svg viewBox="0 0 560 210" class="revenue-svg" role="img" aria-label="Biểu đồ doanh thu theo thời gian">
+          <!-- Đường lưới ngang -->
+          <line x1="40" y1="20" x2="540" y2="20" class="grid-line" />
+          <line x1="40" y1="70" x2="540" y2="70" class="grid-line" />
+          <line x1="40" y1="120" x2="540" y2="120" class="grid-line" />
+          <line x1="40" y1="170" x2="540" y2="170" class="axis-line" />
+
+          @for (pt of revenueSeries(); track pt.label; let i = $index) {
+            @let count = revenueSeries().length;
+            @let slot = 480 / count;
+            @let barW = slot * 0.52;
+            @let barH = (pt.value / maxRevenue()) * 140;
+            @let x = 50 + i * slot + (slot - barW) / 2;
+            @let y = 170 - barH;
+            <g class="bar-group">
+              <rect [attr.x]="x" [attr.y]="y" [attr.width]="barW" [attr.height]="barH" rx="6" class="svg-bar">
+                <title>{{ pt.label }}: {{ pt.value | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</title>
+              </rect>
+              <text [attr.x]="x + barW / 2" [attr.y]="y - 6" text-anchor="middle" class="bar-val-label">
+                {{ (pt.value / 1000000) | number:'1.1-1':'vi-VN' }}tr
+              </text>
+              <text [attr.x]="x + barW / 2" y="192" text-anchor="middle" class="axis-label">{{ pt.label }}</text>
+            </g>
+          }
+        </svg>
+      </div>
     </div>
-    <div class="kpi-card">
-      <span class="label">Tổng hóa đơn thành công</span>
-      <span class="val">184 đơn</span>
-      <span class="trend text-muted">Đơn hủy hoàn kho: 2</span>
-    </div>
-    <div class="kpi-card">
-      <span class="label">Chiết khấu khuyến mãi đã áp dụng</span>
-      <span class="val text-orange">1.240.000₫</span>
-      <span class="trend text-orange">Khuyến mãi đang áp dụng</span>
-    </div>
-    <div class="kpi-card">
-      <span class="label">Khách hàng tích điểm mới</span>
-      <span class="val text-blue">+23 khách</span>
-      <span class="trend text-blue">Hạng Bạc & Vàng tăng</span>
+
+    <div class="report-box">
+      <div class="box-header">
+        <h3 class="box-title">Cơ cấu thanh toán</h3>
+      </div>
+      <div class="donut-layout">
+        <svg viewBox="0 0 120 120" class="donut-svg" role="img" aria-label="Biểu đồ phương thức thanh toán">
+          <circle cx="60" cy="60" r="42" class="donut-track" />
+          <circle
+            cx="60"
+            cy="60"
+            r="42"
+            class="donut-cash"
+            [attr.stroke-dasharray]="cashDash() + ' ' + donutCircumference"
+          />
+          <text x="60" y="57" text-anchor="middle" class="donut-center-val">{{ paymentSplit().cashPct }}%</text>
+          <text x="60" y="72" text-anchor="middle" class="donut-center-sub">Tiền mặt</text>
+        </svg>
+        <div class="donut-legend">
+          <div class="legend-row">
+            <span class="dot cash"></span>
+            <span class="leg-name">Tiền mặt</span>
+            <strong class="font-mono">{{ paymentSplit().cashPct }}%</strong>
+          </div>
+          <div class="legend-row">
+            <span class="dot transfer"></span>
+            <span class="leg-name">Chuyển khoản</span>
+            <strong class="font-mono">{{ paymentSplit().transferPct }}%</strong>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- Báo cáo sản phẩm bán chạy & Cơ cấu danh mục -->
-  <div class="chart-grid">
+  <!-- Operations Row: Top Products + Low Stock Alerts -->
+  <div class="ops-grid">
     <div class="report-box">
-      <div class="box-title">Top mặt hàng bán chạy nhất</div>
-      <div class="bar-item">
-        <div class="bar-header">
-          <span class="item-name">1. Sữa tươi tiệt trùng Vinamilk 100% 1L</span>
-          <span class="item-stat font-mono">148 hộp (2.960.000₫)</span>
-        </div>
-        <div class="bar-track">
-          <div class="bar-fill" style="width: 85%;"></div>
-        </div>
+      <div class="box-header">
+        <h3 class="box-title">Top mặt hàng bán chạy</h3>
+        <span class="box-sub">Đồng bộ với quầy POS</span>
       </div>
-
-      <div class="bar-item">
-        <div class="bar-header">
-          <span class="item-name">2. Mì gói Hảo Hảo tôm chua cay</span>
-          <span class="item-stat font-mono">320 gói (1.440.000₫)</span>
+      @for (item of topProducts(); track item.name; let i = $index) {
+        <div class="bar-item">
+          <div class="bar-header">
+            <span class="item-name">{{ i + 1 }}. {{ item.name }}</span>
+            <span class="item-stat font-mono">{{ item.qty }} {{ item.unit }} ({{ item.revenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }})</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" [style.width.%]="item.pct"></div>
+          </div>
         </div>
-        <div class="bar-track">
-          <div class="bar-fill orange" style="width: 68%;"></div>
-        </div>
-      </div>
-
-      <div class="bar-item">
-        <div class="bar-header">
-          <span class="item-name">3. Bánh mì hoa cúc Harrys Pháp 500g</span>
-          <span class="item-stat font-mono">22 chiếc (2.750.000₫)</span>
-        </div>
-        <div class="bar-track">
-          <div class="bar-fill blue" style="width: 54%;"></div>
-        </div>
-      </div>
+      }
     </div>
 
     <div class="report-box">
-      <div class="box-title">Phân Bổ Doanh Thu Theo Danh Mục</div>
-      <div class="category-breakdown">
-        <div class="cat-row">
-          <span class="cat-dot green"></span>
-          <span class="cat-name">Thực phẩm khô & Ăn liền</span>
-          <span class="cat-pct font-mono">42%</span>
-        </div>
-        <div class="cat-row">
-          <span class="cat-dot orange"></span>
-          <span class="cat-name">Đồ uống & Sữa</span>
-          <span class="cat-pct font-mono">35%</span>
-        </div>
-        <div class="cat-row">
-          <span class="cat-dot blue"></span>
-          <span class="cat-name">Bánh kẹo & Bánh tươi</span>
-          <span class="cat-pct font-mono">18%</span>
-        </div>
-        <div class="cat-row">
-          <span class="cat-dot gray"></span>
-          <span class="cat-name">Hóa phẩm gia dụng</span>
-          <span class="cat-pct font-mono">5%</span>
-        </div>
+      <div class="box-header">
+        <h3 class="box-title">Cảnh báo tồn kho thấp</h3>
+        <a routerLink="/inventory" class="box-link">Xem kho →</a>
       </div>
+      <div class="alert-list">
+        @for (al of lowStockAlerts; track al.sku) {
+          <div class="alert-row">
+            <div>
+              <strong class="alert-name">{{ al.name }}</strong>
+              <small class="alert-sku font-mono">{{ al.sku }} · Còn {{ al.qty }}</small>
+            </div>
+            <span class="mm-badge" [class.mm-badge-danger]="al.danger" [class.mm-badge-warning]="!al.danger">{{ al.status }}</span>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent Orders Table -->
+  <div class="report-box recent-box">
+    <div class="box-header">
+      <h3 class="box-title">Đơn hàng gần đây</h3>
+    </div>
+    <div class="mm-table-wrap">
+      <table class="mm-table">
+        <thead>
+          <tr>
+            <th>Mã đơn</th>
+            <th>Giờ</th>
+            <th>Khách hàng</th>
+            <th>Thanh toán</th>
+            <th>Trạng thái</th>
+            <th class="num">Tổng tiền</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (o of recentOrders; track o.code) {
+            <tr>
+              <td class="font-mono">{{ o.code }}</td>
+              <td>{{ o.time }}</td>
+              <td>{{ o.customer }}</td>
+              <td>{{ o.method }}</td>
+              <td>
+                <span class="mm-badge" [class.mm-badge-success]="o.status === 'Hoàn thành'" [class.mm-badge-warning]="o.status === 'Đang giao'">{{ o.status }}</span>
+              </td>
+              <td class="num font-bold">{{ o.total | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
     </div>
   </div>
 </div>

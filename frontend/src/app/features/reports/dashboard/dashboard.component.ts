@@ -1,13 +1,158 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, CurrencyPipe } from '@angular/common';
+import { Component, computed, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { TOP_SELLING_PRODUCTS } from '../../../core/data/demo-catalog.data';
+import { environment } from '../../../../environments/environment';
+
+type ReportRange = 'today' | '7d' | '30d';
+
+interface KpiItem {
+  label: string;
+  value: string;
+  trend: string;
+  positive: boolean;
+  tone: 'primary' | 'neutral' | 'warning' | 'info';
+}
+
+interface RevenuePoint {
+  label: string;
+  value: number;
+}
+
+interface RecentOrderRow {
+  code: string;
+  time: string;
+  customer: string;
+  method: string;
+  status: 'Hoàn thành' | 'Đang giao';
+  total: number;
+}
+
+const FIXED_SERIES: Record<ReportRange, RevenuePoint[]> = {
+  today: [
+    { label: '08h', value: 1850000 },
+    { label: '10h', value: 2640000 },
+    { label: '12h', value: 3120000 },
+    { label: '14h', value: 1980000 },
+    { label: '16h', value: 2450000 },
+    { label: '18h', value: 2810000 },
+  ],
+  '7d': [
+    { label: 'T2', value: 12400000 },
+    { label: 'T3', value: 13800000 },
+    { label: 'T4', value: 11950000 },
+    { label: 'T5', value: 14200000 },
+    { label: 'T6', value: 16500000 },
+    { label: 'T7', value: 19200000 },
+    { label: 'CN', value: 14850000 },
+  ],
+  '30d': [
+    { label: 'Tuần 1', value: 84200000 },
+    { label: 'Tuần 2', value: 91500000 },
+    { label: 'Tuần 3', value: 88700000 },
+    { label: 'Tuần 4', value: 102900000 },
+  ],
+};
+
+const FIXED_KPI: Record<ReportRange, KpiItem[]> = {
+  today: [
+    { label: 'Doanh thu thực tế', value: '14.850.000₫', trend: '▲ +12,4% so với hôm qua', positive: true, tone: 'primary' },
+    { label: 'Tổng hóa đơn', value: '184 đơn', trend: '▲ +8 đơn (hủy: 2)', positive: true, tone: 'neutral' },
+    { label: 'Chiết khấu khuyến mãi', value: '1.240.000₫', trend: '▼ -4,2% so với hôm qua', positive: false, tone: 'warning' },
+    { label: 'Khách hàng mới', value: '+23 khách', trend: '▲ +18,0% hạng Bạc & Vàng', positive: true, tone: 'info' },
+  ],
+  '7d': [
+    { label: 'Doanh thu thực tế', value: '102.900.000₫', trend: '▲ +9,8% so với tuần trước', positive: true, tone: 'primary' },
+    { label: 'Tổng hóa đơn', value: '1.264 đơn', trend: '▲ +64 đơn (hủy: 9)', positive: true, tone: 'neutral' },
+    { label: 'Chiết khấu khuyến mãi', value: '8.450.000₫', trend: '▲ +3,1% so với tuần trước', positive: true, tone: 'warning' },
+    { label: 'Khách hàng mới', value: '+142 khách', trend: '▲ +14,5% thành viên mới', positive: true, tone: 'info' },
+  ],
+  '30d': [
+    { label: 'Doanh thu thực tế', value: '367.300.000₫', trend: '▲ +15,2% so với tháng trước', positive: true, tone: 'primary' },
+    { label: 'Tổng hóa đơn', value: '4.580 đơn', trend: '▲ +310 đơn (hủy: 28)', positive: true, tone: 'neutral' },
+    { label: 'Chiết khấu khuyến mãi', value: '29.600.000₫', trend: '▼ -2,0% tối ưu ngân sách', positive: false, tone: 'warning' },
+    { label: 'Khách hàng mới', value: '+518 khách', trend: '▲ +21,0% thành viên mới', positive: true, tone: 'info' },
+  ],
+};
+
+const FIXED_PAYMENT_SPLIT: Record<ReportRange, { cashPct: number; transferPct: number }> = {
+  today: { cashPct: 68, transferPct: 32 },
+  '7d': { cashPct: 64, transferPct: 36 },
+  '30d': { cashPct: 61, transferPct: 39 },
+};
+
+const LOW_STOCK_ALERTS = [
+  { sku: 'SKU-WATER-02', name: 'Nước khoáng Lavie 500ml', qty: '0 chai', status: 'Hết hàng', danger: true },
+  { sku: 'SKU-MILK-01', name: 'Sữa tươi Vinamilk 100% 1L', qty: '18 hộp', status: 'Sắp hết', danger: false },
+  { sku: 'SKU-FRUIT-01', name: 'Táo đỏ nhập khẩu', qty: '12 kg', status: 'Sắp hết', danger: false },
+];
+
+const RECENT_ORDERS: RecentOrderRow[] = [
+  { code: 'MM-20261129-018', time: '09:42', customer: 'Phan Nguyễn Gia Huy', method: 'Tiền mặt', status: 'Hoàn thành', total: 245000 },
+  { code: 'MM-20261129-017', time: '09:15', customer: 'Khách lẻ tại quầy', method: 'Chuyển khoản', status: 'Hoàn thành', total: 118000 },
+  { code: 'MM-20261129-016', time: '08:50', customer: 'Khách hàng Demo', method: 'Tiền mặt', status: 'Đang giao', total: 320000 },
+  { code: 'MM-20261129-015', time: '08:18', customer: 'Nguyễn Minh Anh', method: 'Chuyển khoản', status: 'Hoàn thành', total: 164000 },
+];
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, CurrencyPipe, RouterLink],
   templateUrl: './dashboard.component.html',
-  styleUrls: ['./dashboard.component.scss']
+  styleUrls: ['./dashboard.component.scss'],
 })
 export class DashboardComponent {
-  // Giao diện Mock UI Báo cáo thống kê Admin (Report Service)
+  readonly isDemoMode = environment.demoMode;
+  readonly range = signal<ReportRange>('today');
+  readonly lowStockAlerts = LOW_STOCK_ALERTS;
+  readonly recentOrders = RECENT_ORDERS;
+  readonly exportMsg = signal('');
+
+  readonly kpis = computed(() => FIXED_KPI[this.range()]);
+  readonly revenueSeries = computed(() => FIXED_SERIES[this.range()]);
+  readonly paymentSplit = computed(() => FIXED_PAYMENT_SPLIT[this.range()]);
+
+  readonly maxRevenue = computed(() =>
+    Math.max(...this.revenueSeries().map((p) => p.value), 1),
+  );
+
+  // Dùng chung nguồn TOP_SELLING_PRODUCTS với kệ bán chạy POS
+  readonly topProducts = computed(() => {
+    const r = this.range();
+    const list = TOP_SELLING_PRODUCTS.slice(0, 5).map((p) => {
+      const qty = r === 'today' ? p.soldToday : r === '7d' ? p.sold7d : p.sold30d;
+      return {
+        name: p.name,
+        unit: p.unit,
+        qty,
+        revenue: qty * p.price,
+      };
+    });
+    const maxQty = Math.max(...list.map((x) => x.qty), 1);
+    return list.map((x) => ({ ...x, pct: Math.round((x.qty / maxQty) * 100) }));
+  });
+
+  // Tham số SVG donut (r=42, C = 2*pi*42 ≈ 263.89)
+  readonly donutCircumference = 263.89;
+  readonly cashDash = computed(() => (this.paymentSplit().cashPct / 100) * this.donutCircumference);
+
+  exportCsv(): void {
+    const rLabel = this.range() === 'today' ? 'Hom_nay' : this.range() === '7d' ? '7_ngay' : '30_ngay';
+    const lines: string[] = [
+      'Nhóm,Chỉ tiêu,Giá trị,Ghi chú',
+      ...this.kpis().map((k) => `"KPI","${k.label}","${k.value}","${k.trend}"`),
+      ...this.revenueSeries().map((p) => `"Doanh thu","${p.label}","${p.value}","VND"`),
+      ...this.topProducts().map((t) => `"Top sản phẩm","${t.name}","${t.qty} ${t.unit}","${t.revenue} VND"`),
+      ...this.recentOrders.map((o) => `"Đơn gần đây","${o.code} (${o.time})","${o.total} VND","${o.method} - ${o.status}"`),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `minimart-bao-cao-${rLabel}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.exportMsg.set(`Đã xuất file minimart-bao-cao-${rLabel}.csv`);
+    setTimeout(() => this.exportMsg.set(''), 3000);
+  }
 }
