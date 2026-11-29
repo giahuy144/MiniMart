@@ -12,6 +12,8 @@
   --color-primary-dark: #104a31;
   --color-primary-soft: #eaf1e7;
   --color-primary-border: #b7d3c2;
+  --color-accent: #b45309;
+  --color-accent-bg: #fef3c7;
 
   /* Surfaces & Borders */
   --bg-page: #f6f7f2;
@@ -20,22 +22,23 @@
   --border-color: #dce5da;
   --border-strong: #c4d1c1;
 
-  /* Text */
+  /* Text (đảm bảo tương phản WCAG AA >= 4.5:1) */
   --text-primary: #1e3527;
-  --text-secondary: #607065;
-  --text-muted: #849087;
+  --text-secondary: #4e5e54;
+  --text-muted: #5b6b61;
 
   /* Status */
   --color-success: #176b42;
   --color-success-bg: #eaf1e7;
-  --color-warning: #946515;
-  --color-warning-bg: #f0dfb8;
+  --color-warning: #92400e;
+  --color-warning-bg: #fef3c7;
   --color-danger: #b91c1c;
   --color-danger-bg: #fee2e2;
 
-  /* Spacing scale (4/8/16/24/32) */
+  /* Spacing scale (4/8/12/16/24/32) */
   --space-1: 4px;
   --space-2: 8px;
+  --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
