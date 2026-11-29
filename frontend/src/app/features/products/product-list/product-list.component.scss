@@ -163,6 +163,12 @@
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: var(--shadow-sm);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+.product-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--color-primary-border);
 }
 .product-image-button { width: 100%; border: 0; padding: 0; cursor: pointer; }
 .product-image-button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
