@@ -52,9 +52,11 @@
               <strong>{{ p.price | currency: 'VND' : 'symbol' : '1.0-0' }}</strong
               ><small>{{ p.unit }}</small>
             </div>
-            <button class="add-button" type="button" (click)="addToCart(p)">
-              {{ addedProduct() === p.id ? 'Đã thêm' : (auth.userRole() === 'Cashier' ? 'Thêm vào POS +' : 'Thêm +') }}
-            </button>
+            @if (auth.userRole() === 'Customer' || auth.userRole() === 'Cashier') {
+              <button class="add-button" type="button" (click)="addToCart(p)">
+                {{ addedProduct() === p.id ? 'Đã thêm' : (auth.userRole() === 'Cashier' ? 'Thêm vào POS +' : 'Thêm +') }}
+              </button>
+            }
           </div>
         </div>
       </article>
@@ -119,20 +121,24 @@
               <span class="detail-unit-pill">{{ product.unit }}</span>
             </div>
 
-            <div class="detail-row">
-              <span class="detail-label">Số lượng</span>
-              <div class="detail-qty">
-                <button type="button" (click)="changeDetailQty(-1)" aria-label="Giảm số lượng">−</button>
-                <span>{{ detailQty() }}</span>
-                <button type="button" (click)="changeDetailQty(1)" aria-label="Tăng số lượng">+</button>
+            @if (auth.userRole() === 'Customer' || auth.userRole() === 'Cashier') {
+              <div class="detail-row">
+                <span class="detail-label">Số lượng</span>
+                <div class="detail-qty">
+                  <button type="button" (click)="changeDetailQty(-1)" aria-label="Giảm số lượng">−</button>
+                  <span>{{ detailQty() }}</span>
+                  <button type="button" (click)="changeDetailQty(1)" aria-label="Tăng số lượng">+</button>
+                </div>
               </div>
-            </div>
+            }
 
             <p class="detail-description">{{ product.description || 'Sản phẩm chất lượng được tuyển chọn cho nhu cầu mua sắm hằng ngày.' }}</p>
 
-            <button class="detail-add-btn" type="button" (click)="addDetailToCart(product)">
-              {{ auth.userRole() === 'Cashier' ? 'THÊM VÀO ĐƠN POS' : 'THÊM VÀO GIỎ' }}
-            </button>
+            @if (auth.userRole() === 'Customer' || auth.userRole() === 'Cashier') {
+              <button class="detail-add-btn" type="button" (click)="addDetailToCart(product)">
+                {{ auth.userRole() === 'Cashier' ? 'THÊM VÀO ĐƠN POS' : 'THÊM VÀO GIỎ' }}
+              </button>
+            }
           </div>
         </div>
       </section>
