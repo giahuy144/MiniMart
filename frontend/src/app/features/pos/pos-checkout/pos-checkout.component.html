@@ -1,11 +1,30 @@
 <div class="pos-layout">
   <!-- Cột Trái: Quét Barcode & Danh sách sản phẩm thanh toán -->
   <main class="pos-scan-area">
-    <div class="barcode-search-box">
-      <div class="scanner-icon">|||||</div>
-      <input type="text" class="barcode-input" placeholder="Quét mã vạch Barcode hoặc nhập SKU... (F2: Tra cứu)" value="8934567890123" />
-      <span class="scanner-status">Sẵn sàng</span>
+    <div class="pos-topbar">
+      <div class="barcode-search-box">
+        <span class="scanner-icon" aria-hidden="true">|||||</span>
+        <input
+          #barcodeInput
+          id="pos-barcode-input"
+          type="text"
+          class="barcode-input"
+          [(ngModel)]="barcodeQuery"
+          placeholder="Quét mã vạch Barcode, nhập SKU hoặc tên sản phẩm... (F2)"
+          aria-label="Quét mã vạch hoặc tìm sản phẩm"
+        />
+        <span class="scanner-status">Sẵn sàng</span>
+      </div>
+      @if (isDemoMode) {
+        <span class="demo-pill">Dữ liệu demo</span>
+      }
     </div>
+
+    @if (posNotice(); as notice) {
+      <div class="pos-notice" [class]="'pos-notice ' + notice.type" role="status">
+        {{ notice.text }}
+      </div>
+    }
 
     <div class="order-table-container">
       <table class="pos-table">
@@ -28,54 +47,79 @@
               <td class="font-mono">{{ item.id }}</td>
               <td class="product-name">{{ item.name }}</td>
               <td>{{ item.unit }}</td>
-              <td class="text-center"><div class="qty-control">
-                <button class="btn-qty" type="button" (click)="setQuantity(item.id, item.quantity - 1)">−</button>
-                <span class="qty-val">{{ item.quantity }}</span>
-                <button class="btn-qty" type="button" (click)="setQuantity(item.id, item.quantity + 1)">+</button>
-              </div></td>
+              <td class="text-center">
+                <div class="qty-control">
+                  <button class="btn-qty" type="button" (click)="setQuantity(item.id, item.quantity - 1)" aria-label="Giảm số lượng">−</button>
+                  <span class="qty-val">{{ item.quantity }}</span>
+                  <button class="btn-qty" type="button" (click)="setQuantity(item.id, item.quantity + 1)" aria-label="Tăng số lượng">+</button>
+                </div>
+              </td>
               <td class="text-right font-mono">{{ item.price | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
               <td class="text-right font-mono font-bold text-emerald">{{ item.price * item.quantity | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
-              <td class="text-center"><button class="btn-del" type="button" (click)="remove(item.id)">×</button></td>
+              <td class="text-center"><button class="btn-del" type="button" (click)="remove(item.id)" aria-label="Xóa sản phẩm">×</button></td>
             </tr>
           } @empty {
-            <tr><td colspan="8" class="pos-empty">Đơn hàng chưa có sản phẩm. Mở “Tra cứu sản phẩm” để thêm hàng.</td></tr>
+            <tr><td colspan="8" class="pos-empty">Đơn hàng chưa có sản phẩm. Nhập mã hoặc chọn sản phẩm để thêm vào đơn.</td></tr>
           }
         </tbody>
       </table>
     </div>
 
-    <!-- Phím tắt nhanh thu ngân -->
+    <!-- Thanh phím tắt nhanh thu ngân -->
     <div class="pos-shortcuts">
-      <span class="key-badge"><kbd>F2</kbd> Tìm mặt hàng</span>
-      <span class="key-badge"><kbd>F4</kbd> Khách thành viên</span>
-      <span class="key-badge"><kbd>F8</kbd> Khuyến mãi</span>
-      <span class="key-badge"><kbd>F9</kbd> Thanh toán & In Bill</span>
+      <button type="button" class="key-badge" (click)="focusBarcode()"><kbd>F2</kbd> Tìm mặt hàng</button>
+      <button type="button" class="key-badge" (click)="focusCustomerPhone()"><kbd>F4</kbd> Khách thành viên</button>
+      <button type="button" class="key-badge" [class.active]="promoEnabled()" (click)="togglePromo()"><kbd>F8</kbd> Khuyến mãi</button>
+      <button type="button" class="key-badge" (click)="checkout()"><kbd>F9</kbd> Thanh toán & In Bill</button>
     </div>
   </main>
 
   <!-- Cột Phải: Khách hàng, Khuyến mãi & Tính tiền -->
   <aside class="pos-billing-area">
-    <div class="customer-card">
-      <div class="card-label">Khách hàng thành viên (SĐT)</div>
-      <div class="customer-input-row">
-        <input type="text" placeholder="Nhập SĐT khách hàng..." value="0912.345.678" class="cust-phone-input" />
-        <button class="btn-cust-check">Tìm</button>
+    <div>
+      <div class="customer-card">
+        <div class="card-label">Khách hàng thành viên (SĐT)</div>
+        <div class="customer-input-row">
+          <input
+            #customerPhoneInput
+            id="pos-customer-phone"
+            type="text"
+            [(ngModel)]="customerPhone"
+            (keydown.enter)="lookupCustomer()"
+            placeholder="Nhập SĐT (vd: 0912345678)..."
+            class="cust-phone-input"
+            aria-label="Số điện thoại khách hàng thành viên"
+          />
+          <button type="button" class="btn-cust-check" (click)="lookupCustomer()">Tìm</button>
+        </div>
+        @if (matchedCustomer(); as member) {
+          <div class="cust-details">
+            <span class="cust-name">{{ member.name }}</span>
+            <span class="cust-tier">{{ member.tier }}</span>
+          </div>
+        } @else if (customerLookupMsg()) {
+          <p class="cust-msg">{{ customerLookupMsg() }}</p>
+        }
       </div>
-      <div class="cust-details">
-        <span class="cust-name">Phan Nguyễn Gia Huy</span>
-        <span class="cust-tier">Hạng Vàng (-5%)</span>
-      </div>
-    </div>
 
-    <div class="promo-box">
-      <div class="promo-title">Chương trình khuyến mãi áp dụng</div>
-      <div class="applied-promo">
-        <span>KM Giảm giá sữa 10%</span>
-        <span class="font-mono">-4.000₫</span>
-      </div>
-      <div class="applied-promo">
-        <span>Ưu đãi thành viên Hạng Vàng</span>
-        <span class="font-mono">-1.125₫</span>
+      <div class="promo-box">
+        <div class="promo-title">Ưu đãi đang áp dụng</div>
+        @if (promoEnabled() || matchedCustomer()) {
+          @if (promoEnabled()) {
+            <div class="applied-promo">
+              <span>Khuyến mãi cửa hàng (5%)</span>
+              <span class="font-mono">Đang bật</span>
+            </div>
+          }
+          @if (matchedCustomer(); as member) {
+            <div class="applied-promo">
+              <span>Ưu đãi {{ member.tier }}</span>
+              <span class="font-mono">Áp dụng</span>
+            </div>
+          }
+        } @else {
+          <p class="promo-empty">Chưa áp dụng ưu đãi. Bấm F8 để bật khuyến mãi.</p>
+        }
       </div>
     </div>
 
@@ -86,20 +130,21 @@
       </div>
       <div class="calc-row text-orange">
         <span>Chiết khấu khuyến mãi</span>
-        <span class="font-mono">0₫</span>
+        <span class="font-mono">−{{ discountAmount() | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
       </div>
       <div class="calc-row text-emerald">
         <span>Điểm tích lũy cộng dồn</span>
-        <span class="font-mono">+{{ (cart.posSubtotal() / 10000) | number:'1.0-0' }} điểm</span>
+        <span class="font-mono">+{{ (grandTotal() / 10000) | number:'1.0-0':'vi-VN' }} điểm</span>
       </div>
 
       <div class="grand-total-box">
         <span class="total-label">KHÁCH CẦN THANH TOÁN</span>
-        <span class="total-value font-mono">{{ cart.posSubtotal() | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
+        <span class="total-value font-mono">{{ grandTotal() | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
       </div>
 
       <div class="payment-method-selector">
-        <button class="pay-btn active">💵 Tiền mặt</button>
+        <button type="button" class="pay-btn" [class.active]="paymentMethod() === 'cash'" (click)="paymentMethod.set('cash')">Tiền mặt</button>
+        <button type="button" class="pay-btn" [class.active]="paymentMethod() === 'transfer'" (click)="paymentMethod.set('transfer')">Chuyển khoản</button>
       </div>
 
       <button class="btn-checkout" type="button" [disabled]="cart.posItems().length === 0" (click)="checkout()">F9 - XÁC NHẬN THANH TOÁN & IN HÓA ĐƠN</button>

@@ -21,7 +21,47 @@
     padding: var(--space-4);
     overflow: hidden;
 
+    .pos-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: var(--space-4);
+    }
+
+    .demo-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--color-warning-bg);
+      color: var(--color-warning);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .pos-notice {
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: var(--space-3);
+
+      &.success {
+        background: var(--color-success-bg);
+        color: var(--color-success);
+      }
+      &.info {
+        background: var(--bg-subtle);
+        color: var(--text-primary);
+        border: 1px solid var(--border-color);
+      }
+      &.warning {
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+      }
+    }
+
     .barcode-search-box {
+      flex: 1;
       display: flex;
       align-items: center;
       background: var(--bg-subtle);
@@ -29,7 +69,6 @@
       border-radius: var(--radius-md);
       padding: 10px 14px;
       gap: 12px;
-      margin-bottom: var(--space-4);
 
       .scanner-icon {
         font-family: monospace;
@@ -165,8 +204,26 @@
       border-top: 1px solid var(--border-color);
 
       .key-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-surface);
+        font: inherit;
         font-size: 12px;
+        font-weight: 600;
         color: var(--text-secondary);
+        cursor: pointer;
+        transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+
+        &:hover,
+        &.active {
+          background: var(--color-primary-soft);
+          border-color: var(--color-primary);
+          color: var(--color-primary);
+        }
 
         kbd {
           background: var(--bg-subtle);
@@ -272,6 +329,13 @@
         font-weight: 600;
         color: var(--text-secondary);
         margin-bottom: 8px;
+      }
+
+      .promo-empty,
+      .cust-msg {
+        margin: 8px 0 0;
+        font-size: 12px;
+        color: var(--text-secondary);
       }
 
       .applied-promo {
