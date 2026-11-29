@@ -2,6 +2,7 @@ import { AfterViewInit, Component, ElementRef, HostListener, ViewChild, computed
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CartService } from '../../../core/services/cart.service';
+import { DEMO_CATALOG_PRODUCTS, DemoCatalogProduct, TOP_SELLING_PRODUCTS } from '../../../core/data/demo-catalog.data';
 import { environment } from '../../../../environments/environment';
 
 interface DemoMember {
@@ -28,8 +29,22 @@ export class PosCheckoutComponent implements AfterViewInit {
   @ViewChild('customerPhoneInput') customerPhoneInput?: ElementRef<HTMLInputElement>;
 
   readonly isDemoMode = environment.demoMode;
-  barcodeQuery = '';
+  readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
+  readonly barcodeQuery = signal('');
   customerPhone = '';
+
+  readonly searchResults = computed(() => {
+    const raw = this.barcodeQuery().trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!raw) return [];
+    return DEMO_CATALOG_PRODUCTS.filter((p) => {
+      const name = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return (
+        p.barcode.includes(raw) ||
+        p.sku.toLowerCase().includes(raw) ||
+        name.includes(raw)
+      );
+    }).slice(0, 5);
+  });
 
   readonly matchedCustomer = signal<DemoMember | null>(null);
   readonly customerLookupMsg = signal('');
@@ -111,6 +126,24 @@ export class PosCheckoutComponent implements AfterViewInit {
     const found = DEMO_MEMBERS.find((m) => m.phone === normalized) ?? null;
     this.matchedCustomer.set(found);
     this.customerLookupMsg.set(found ? '' : 'Chưa tìm thấy thành viên với SĐT này.');
+  }
+
+  addProductToPos(product: DemoCatalogProduct): void {
+    this.cart.addToPos(product);
+    this.barcodeQuery.set('');
+    this.showNotice('info', `Đã thêm "${product.name}" vào đơn.`);
+    this.focusBarcode();
+  }
+
+  addFirstMatch(): void {
+    const matches = this.searchResults();
+    if (matches.length > 0) {
+      this.addProductToPos(matches[0]);
+      return;
+    }
+    if (this.barcodeQuery().trim()) {
+      this.showNotice('warning', `Không tìm thấy sản phẩm khớp "${this.barcodeQuery().trim()}".`);
+    }
   }
 
   setQuantity(id: string, quantity: number): void {

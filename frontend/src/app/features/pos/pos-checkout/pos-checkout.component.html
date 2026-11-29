@@ -2,18 +2,35 @@
   <!-- Cột Trái: Quét Barcode & Danh sách sản phẩm thanh toán -->
   <main class="pos-scan-area">
     <div class="pos-topbar">
-      <div class="barcode-search-box">
-        <span class="scanner-icon" aria-hidden="true">|||||</span>
-        <input
-          #barcodeInput
-          id="pos-barcode-input"
-          type="text"
-          class="barcode-input"
-          [(ngModel)]="barcodeQuery"
-          placeholder="Quét mã vạch Barcode, nhập SKU hoặc tên sản phẩm... (F2)"
-          aria-label="Quét mã vạch hoặc tìm sản phẩm"
-        />
-        <span class="scanner-status">Sẵn sàng</span>
+      <div class="barcode-search-wrap">
+        <div class="barcode-search-box">
+          <span class="scanner-icon" aria-hidden="true">|||||</span>
+          <input
+            #barcodeInput
+            id="pos-barcode-input"
+            type="text"
+            class="barcode-input"
+            [ngModel]="barcodeQuery()"
+            (ngModelChange)="barcodeQuery.set($event)"
+            (keydown.enter)="addFirstMatch()"
+            placeholder="Quét mã vạch Barcode, nhập SKU hoặc tên sản phẩm... (F2)"
+            aria-label="Quét mã vạch hoặc tìm sản phẩm"
+          />
+          <span class="scanner-status">Sẵn sàng</span>
+        </div>
+        @if (searchResults().length > 0) {
+          <div class="barcode-dropdown" role="listbox" aria-label="Gợi ý sản phẩm">
+            @for (p of searchResults(); track p.id) {
+              <button type="button" class="dropdown-item" (click)="addProductToPos(p)">
+                <div>
+                  <strong>{{ p.name }}</strong>
+                  <small>{{ p.sku }} · {{ p.unit }}</small>
+                </div>
+                <span class="font-mono">{{ p.price | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
+              </button>
+            }
+          </div>
+        }
       </div>
       @if (isDemoMode) {
         <span class="demo-pill">Dữ liệu demo</span>
@@ -63,6 +80,27 @@
           }
         </tbody>
       </table>
+    </div>
+
+    <!-- Kệ mặt hàng bán chạy bấm nhanh -->
+    <div class="quick-shelf">
+      <div class="quick-shelf-header">
+        <span>Mặt hàng bán chạy (chạm để thêm nhanh)</span>
+        @if (isDemoMode) {
+          <small>Dữ liệu demo</small>
+        }
+      </div>
+      <div class="quick-shelf-grid">
+        @for (item of quickShelf; track item.id) {
+          <button type="button" class="quick-item-btn" (click)="addProductToPos(item)">
+            <span class="quick-item-name">{{ item.name }}</span>
+            <span class="quick-item-meta">
+              <small>{{ item.unit }}</small>
+              <strong class="font-mono">{{ item.price | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</strong>
+            </span>
+          </button>
+        }
+      </div>
     </div>
 
     <!-- Thanh phím tắt nhanh thu ngân -->
