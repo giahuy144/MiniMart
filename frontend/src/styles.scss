@@ -79,12 +79,47 @@ textarea {
   letter-spacing: 0;
 }
 
-/* Layout Container */
-.mm-container {
+/* Layout Container & Page Header */
+.mm-container,
+.mm-page {
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-4);
+  padding: var(--space-6) var(--space-4) var(--space-8);
+}
+
+.mm-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-6);
+}
+
+.mm-eyebrow {
+  margin: 0 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.mm-page-title {
+  margin: 0;
+  font-size: clamp(22px, 2.8vw, 28px);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.mm-page-subtitle {
+  margin: var(--space-1) 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 /* Shared Card */
@@ -212,20 +247,28 @@ textarea {
   background: #f9fbf8;
 }
 
+.mm-table th.num,
+.mm-table td.num,
 .mm-table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.mm-table th.center,
+.mm-table td.center {
+  text-align: center;
 }
 
 /* Shared Badges */
 .mm-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
-  border-radius: 9px;
+  padding: 4px 10px;
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .mm-badge-success {
