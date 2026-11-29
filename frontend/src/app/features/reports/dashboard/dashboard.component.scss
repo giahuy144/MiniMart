@@ -168,8 +168,39 @@
   }
 }
 
-.font-mono { font-family: 'JetBrains Mono', monospace; }
-.text-emerald { color: #047857; }
-.text-orange { color: #d97706; }
-.text-blue { color: #2563eb; }
-.text-muted { color: #94a3b8; }
+.font-mono { font-variant-numeric: tabular-nums; }
+.text-emerald { color: var(--color-primary); }
+.text-orange { color: var(--color-warning); }
+.text-blue { color: #1d4ed8; }
+.text-muted { color: var(--text-secondary) !important; }
+
+@media (max-width: 960px) {
+  .reports-page .reports-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+  .reports-page .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .reports-page .chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .reports-page {
+    padding: var(--space-4);
+  }
+  .reports-page .export-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .reports-page .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .reports-page .chart-grid .report-box .bar-item .bar-header {
+    flex-direction: column;
+    gap: 4px;
+  }
+}

@@ -16,7 +16,7 @@
             <div class="item-details">
               <p>{{ i.category }} · {{ i.unit }}</p>
               <h2>{{ i.name }}</h2>
-              <strong>{{ i.price | currency: 'VND' : 'symbol' : '1.0-0' }}</strong>
+              <strong>{{ i.price | currency: 'VND' : 'symbol' : '1.0-0' : 'vi-VN' }}</strong>
             </div>
             <div class="item-controls">
               <div class="quantity">
@@ -44,12 +44,12 @@
         <h2>Tóm tắt đơn hàng</h2>
         <div>
           <span>Tạm tính</span
-          ><strong>{{ cart.subtotal() | currency: 'VND' : 'symbol' : '1.0-0' }}</strong>
+          ><strong>{{ cart.subtotal() | currency: 'VND' : 'symbol' : '1.0-0' : 'vi-VN' }}</strong>
         </div>
         <div><span>Phí giao hàng</span><span>Tính khi đặt hàng</span></div>
         <div class="total">
           <span>Tổng cộng</span
-          ><strong>{{ cart.subtotal() | currency: 'VND' : 'symbol' : '1.0-0' }}</strong>
+          ><strong>{{ cart.subtotal() | currency: 'VND' : 'symbol' : '1.0-0' : 'vi-VN' }}</strong>
         </div>
         <button disabled>Đặt hàng</button>
         <p>Thông tin giao nhận và thanh toán sẽ được bổ sung trong bước đặt hàng.</p>
