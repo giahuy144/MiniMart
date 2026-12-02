@@ -1,9 +1,15 @@
+using System.Text.Json;
 using AuthService.Data;
 using AuthService.Models;
+using AuthService.Repositories;
+using AuthService.Services;
+using FluentValidation;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using MiniMart.Shared.Constants;
 using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Middlewares;
+using MiniMart.Shared.Responses;
 using MiniMart.Shared.Security;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,7 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddCustomSwagger("MiniMart Auth & User Service");
 
-// Database configuration with SQL Server (or InMemory fallback)
+// Database configuration (MySql, SqlServer, or InMemory fallback)
 var databaseProvider = builder.Configuration["Database:Provider"] ?? "MySql";
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<AuthDbContext>(options =>
@@ -26,14 +32,53 @@ builder.Services.AddDbContext<AuthDbContext>(options =>
             throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required for MySQL.");
         options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString));
     }
+    else if (databaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required for SQL Server.");
+        options.UseSqlServer(connectionString);
+    }
     else
     {
-        throw new InvalidOperationException($"Unsupported Database:Provider '{databaseProvider}'. Use MySql or InMemory.");
+        throw new InvalidOperationException($"Unsupported Database:Provider '{databaseProvider}'. Use MySql, SqlServer, or InMemory.");
     }
 });
 
+// Register application services, repositories, and FluentValidation
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IAuthService, AuthAccountService>();
+builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+
 // Configure JWT
 builder.Services.AddCustomJwtAuthentication(builder.Configuration);
+builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+{
+    options.Events = new JwtBearerEvents
+    {
+        OnChallenge = async context =>
+        {
+            context.HandleResponse();
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.ContentType = "application/json";
+            var payload = ApiResponse<object>.Fail("Bạn chưa đăng nhập hoặc token không hợp lệ.");
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            }));
+        },
+        OnForbidden = async context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            context.Response.ContentType = "application/json";
+            var payload = ApiResponse<object>.Fail("Bạn không có quyền truy cập tài nguyên này.");
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            }));
+        }
+    };
+});
 
 var app = builder.Build();
 
@@ -68,7 +113,6 @@ using (var scope = app.Services.CreateScope())
             account.Email = demo.Email;
             account.PhoneNumber = demo.PhoneNumber;
             account.Role = demo.Role;
-            account.PasswordHash = PasswordHasher.HashPassword("123456");
             account.IsActive = true;
         }
         context.SaveChanges();
