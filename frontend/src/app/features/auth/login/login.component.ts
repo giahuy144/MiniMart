@@ -4,6 +4,7 @@ import { RouterModule, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
 import { LoginRequest } from '../../../core/models/auth.model';
+import { environment } from '../../../../environments/environment';
 @Component({
   selector: 'app-login',
   standalone: true,
@@ -12,6 +13,13 @@ import { LoginRequest } from '../../../core/models/auth.model';
   styleUrls: ['./login.component.scss'],
 })
 export class LoginComponent {
+  readonly isDev = !environment.production;
+  readonly demoAccounts = [
+    { role: 'Admin', label: 'Quản trị viên', email: 'admin@minimart.vn' },
+    { role: 'Cashier', label: 'Thu ngân', email: 'cashier@minimart.vn' },
+    { role: 'Stockkeeper', label: 'Nhân viên kho', email: 'stock@minimart.vn' },
+    { role: 'Customer', label: 'Khách hàng', email: 'customer@minimart.vn' },
+  ];
   form: LoginRequest = { email: '', password: '' };
   isLoading = signal(false);
   errorMsg = signal('');
@@ -45,5 +53,13 @@ export class LoginComponent {
   }
   togglePwd(): void {
     this.showPwd.update((v) => !v);
+  }
+
+  // Đăng nhập nhanh cho môi trường dev (dùng tài khoản demo; khi nối backend thật cần seed các tài khoản này)
+  quickLogin(email: string): void {
+    if (!this.isDev) return;
+    this.form.email = email;
+    this.form.password = 'demo';
+    this.onSubmit();
   }
 }

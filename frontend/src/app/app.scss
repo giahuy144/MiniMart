@@ -144,12 +144,37 @@ nav a b {
   background: var(--color-primary-dark);
 }
 
+.account-role-mobile {
+  display: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+}
+
 @media (max-width: 768px) {
   .app-navbar {
     padding: calc(8px + env(safe-area-inset-top)) var(--space-4) 8px;
     gap: var(--space-2);
   }
-  .account span {
+  .account .account-info {
     display: none;
+  }
+  .account-role-mobile {
+    display: inline-flex;
+    align-items: center;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+  }
+  nav a {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 }

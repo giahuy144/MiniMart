@@ -1,0 +1,21 @@
+# Build outputs
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+
+# Logs
+logs/
+*.log
+
+# IDE / Editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# OS / Misc
+.DS_Store
+Thumbs.db
+tatus

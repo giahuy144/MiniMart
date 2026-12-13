@@ -57,5 +57,5 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/reports/dashboard/dashboard.component').then((m) => m.DashboardComponent),
   },
-  { path: '**', redirectTo: 'products' },
+  { path: '**', redirectTo: '' },
 ];

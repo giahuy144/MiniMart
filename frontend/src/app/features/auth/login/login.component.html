@@ -44,14 +44,31 @@
       <p class="footer">
         Chưa có tài khoản? <a routerLink="/register">Tạo tài khoản khách hàng</a>
       </p>
-      <details class="demo-accounts">
-        <summary>Tài khoản demo</summary>
-        <div><span>Admin</span><code>admin@gmail.com</code></div>
-        <div><span>Thu ngân</span><code>cashier@gmail.com</code></div>
-        <div><span>Nhân viên kho</span><code>stock@gmail.com</code></div>
-        <div><span>Khách hàng</span><code>customer@gmail.com</code></div>
-        <p>Mật khẩu chung: <code>123456</code></p>
-      </details>
+      @if (isDev) {
+        <div class="quick-login">
+          <p class="quick-login-title">Đăng nhập nhanh theo vai trò (Môi trường Dev)</p>
+          <div class="quick-login-grid">
+            @for (acc of demoAccounts; track acc.role) {
+              <button
+                type="button"
+                class="quick-login-btn"
+                [disabled]="isLoading()"
+                (click)="quickLogin(acc.email)"
+              >
+                <strong>{{ acc.label }}</strong>
+                <small>{{ acc.email }}</small>
+              </button>
+            }
+          </div>
+        </div>
+        <details class="demo-accounts">
+          <summary>Thông tin tài khoản demo</summary>
+          @for (acc of demoAccounts; track acc.role) {
+            <div><span>{{ acc.label }}</span><code>{{ acc.email }}</code></div>
+          }
+          <p>Mật khẩu demo mặc định: <code>demo</code> (cần seed trong DB nếu tắt <code>demoMode</code>).</p>
+        </details>
+      }
     </form>
   </div>
 </section>
