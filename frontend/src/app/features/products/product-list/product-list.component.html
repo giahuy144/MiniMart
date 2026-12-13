@@ -1,25 +1,43 @@
+
 <section class="store-page">
+
   <div class="store-intro">
     <div>
       <p class="eyebrow">Mua sắm hằng ngày</p>
       <h1>Ghé MiniMart, mua những gì bạn cần.</h1>
-      <p class="intro-copy">Sản phẩm thiết yếu cho căn bếp và gia đình, gọn trong một lần mua.</p>
+      <p class="intro-copy">
+        Sản phẩm thiết yếu cho căn bếp và gia đình, gọn trong một lần mua.
+      </p>
     </div>
+
     <div class="store-actions">
-      @if (isAdmin()) { <button class="admin-add-button" type="button" (click)="openAddForm()">+ Thêm sản phẩm</button> }
-      @if (auth.userRole() === 'Customer') { <a class="cart-shortcut" routerLink="/cart">Giỏ hàng <span class="cart-count">{{ cart.itemCount() }}</span></a> }
+      @if (isAdmin()) {
+        <button class="admin-add-button" type="button" (click)="openAddForm()">
+          + Thêm sản phẩm
+        </button>
+      }
+
+      @if (auth.userRole() === 'Customer') {
+        <a class="cart-shortcut" routerLink="/cart">
+          Giỏ hàng
+          <span class="cart-count">{{ cart.itemCount() }}</span>
+        </a>
+      }
     </div>
   </div>
+
   <div class="catalog-tools">
-    <label class="search-box"
-      ><span class="search-mark" aria-hidden="true"></span
-      ><input
+    <label class="search-box">
+      <span class="search-mark" aria-hidden="true"></span>
+      <input
         type="search"
         [ngModel]="search()"
-        (ngModelChange)="search.set($event)"
-        placeholder="Tìm sản phẩm..."
+        (ngModelChange)="onSearchChange($event)"
+        placeholder="Tìm tên, barcode hoặc SKU..."
         aria-label="Tìm sản phẩm"
-    /></label>
+      />
+    </label>
+
     <div class="category-list">
       @for (c of categories; track c) {
         <button
@@ -33,58 +51,126 @@
       }
     </div>
   </div>
+
   <div class="section-heading">
     <h2>Sản phẩm hôm nay</h2>
     <span>{{ filteredProducts().length }} sản phẩm</span>
   </div>
+
+  @if (loading()) {
+    <p class="empty-results">Đang tải sản phẩm từ hệ thống...</p>
+  }
+
+  @if (errorMessage() && !showAddForm()) {
+    <p class="empty-results">{{ errorMessage() }}</p>
+  }
+
   <div class="product-grid">
     @for (p of filteredProducts(); track p.id) {
       <article class="product-card">
-        <button class="product-art product-image-button" [class]="'product-art product-image-button ' + p.tone" type="button" (click)="openProductDetail(p)" [attr.aria-label]="'Xem chi tiết ' + p.name">
-          @if (p.imageUrl) { <img [src]="p.imageUrl" [alt]="p.name" /> }
-          @else { <span>{{ p.mark }}</span><small>{{ p.unit }}</small> }
+
+        <button
+          class="product-art product-image-button"
+          [class]="'product-art product-image-button ' + p.tone"
+          type="button"
+          (click)="openProductDetail(p)"
+          [attr.aria-label]="'Xem chi tiết ' + p.name"
+        >
+          @if (p.imageUrl) {
+            <img [src]="p.imageUrl" [alt]="p.name" />
+          } @else {
+            <span>{{ p.mark }}</span>
+            <small>{{ p.unit }}</small>
+          }
         </button>
+
         <div class="product-copy">
           <p class="product-category">{{ p.category }}</p>
           <h3>{{ p.name }}</h3>
+
           <div class="product-buy-row">
             <div>
-              <strong>{{ p.price | currency: 'VND' : 'symbol' : '1.0-0' }}</strong
-              ><small>{{ p.unit }}</small>
+              <strong>
+                {{ p.price | currency:'VND':'symbol':'1.0-0' }}
+              </strong>
+              <small>{{ p.unit }}</small>
             </div>
+
             <button class="add-button" type="button" (click)="addToCart(p)">
-              {{ addedProduct() === p.id ? 'Đã thêm' : (auth.userRole() === 'Cashier' ? 'Thêm vào POS +' : 'Thêm +') }}
+              {{
+                addedProduct() === p.id
+                  ? 'Đã thêm'
+                  : (auth.userRole() === 'Cashier' ? 'Thêm vào POS +' : 'Thêm +')
+              }}
             </button>
           </div>
+
+          @if (isAdmin()) {
+            <div class="admin-product-actions">
+              <button type="button" (click)="openEditForm(p)">
+                Sửa
+              </button>
+              <button type="button" (click)="deleteProduct(p)">
+                Xóa
+              </button>
+            </div>
+          }
         </div>
       </article>
     } @empty {
-      <p class="empty-results">Chưa tìm thấy sản phẩm phù hợp.</p>
+      @if (!loading()) {
+        <p class="empty-results">Chưa tìm thấy sản phẩm phù hợp.</p>
+      }
     }
   </div>
 
+  <!-- CHI TIẾT SẢN PHẨM -->
   @if (selectedProduct(); as product) {
     <div class="modal-backdrop" (click)="selectedProduct.set(null)">
-      <section class="product-modal detail-dialog" role="dialog" aria-modal="true" aria-label="Chi tiết sản phẩm" (click)="$event.stopPropagation()">
-        <button class="modal-close" type="button" aria-label="Đóng" (click)="selectedProduct.set(null)">×</button>
+
+      <section
+        class="product-modal detail-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Chi tiết sản phẩm"
+        (click)="$event.stopPropagation()"
+      >
+        <button
+          class="modal-close"
+          type="button"
+          aria-label="Đóng"
+          (click)="selectedProduct.set(null)"
+        >×</button>
+
         <div class="detail-grid">
+
           <div class="detail-media">
             <div class="detail-art" [class]="'detail-art ' + product.tone">
               @if (getProductImages(product).length > 0) {
-                <img [src]="getProductImages(product)[activeImageIndex()] || getProductImages(product)[0]" [alt]="product.name" />
+                <img
+                  [src]="getProductImages(product)[activeImageIndex()] || getProductImages(product)[0]"
+                  [alt]="product.name"
+                />
               } @else {
-                <span>{{ product.mark }}</span><small>{{ product.unit }}</small>
+                <span>{{ product.mark }}</span>
+                <small>{{ product.unit }}</small>
               }
             </div>
+
             <div class="detail-thumbs">
               @if (getProductImages(product).length > 0) {
                 @for (img of getProductImages(product); track $index) {
-                  <button type="button" class="detail-thumb" [class.active]="activeImageIndex() === $index" (click)="activeImageIndex.set($index)">
+                  <button
+                    type="button"
+                    class="detail-thumb"
+                    [class.active]="activeImageIndex() === $index"
+                    (click)="activeImageIndex.set($index)"
+                  >
                     <img [src]="img" [alt]="product.name + ' ' + ($index + 1)" />
                   </button>
                 }
               } @else {
-                <div class="detail-thumb active" [class]="'detail-thumb active ' + product.tone">
+                <div class="detail-thumb active">
                   <span>{{ product.mark }}</span>
                 </div>
               }
@@ -93,19 +179,30 @@
 
           <div class="detail-info">
             <h2 class="detail-title">{{ product.name }}</h2>
-            <p class="detail-sku">Mã sản phẩm: {{ product.id }} · {{ product.category }}</p>
+
+            <p class="detail-sku">
+              Mã sản phẩm: {{ product.sku || product.id }}
+              · {{ product.category }}
+            </p>
 
             <div class="detail-price-box">
               <div class="detail-row">
                 <span class="detail-label">Giá bán</span>
                 <div class="detail-price-wrap">
-                  <strong class="detail-price">{{ product.price | currency: 'VND' : 'symbol' : '1.0-0' }}</strong>
-                  <small class="detail-vat">Giá sản phẩm đã gồm VAT và chưa gồm phí vận chuyển (nếu có)</small>
+                  <strong class="detail-price">
+                    {{ product.price | currency:'VND':'symbol':'1.0-0' }}
+                  </strong>
+                  <small class="detail-vat">
+                    Giá sản phẩm chưa gồm phí vận chuyển (nếu có)
+                  </small>
                 </div>
               </div>
+
               <div class="detail-row">
                 <span class="detail-label">Tình trạng</span>
-                <span class="mm-badge mm-badge-success">Còn hàng</span>
+                <span class="mm-badge mm-badge-success">
+                  {{ product.status === 'Active' ? 'Đang kinh doanh' : 'Ngừng kinh doanh' }}
+                </span>
               </div>
             </div>
 
@@ -115,22 +212,28 @@
             </div>
 
             <div class="detail-row">
-              <span class="detail-label">Chọn loại</span>
+              <span class="detail-label">Đơn vị</span>
               <span class="detail-unit-pill">{{ product.unit }}</span>
             </div>
 
             <div class="detail-row">
               <span class="detail-label">Số lượng</span>
               <div class="detail-qty">
-                <button type="button" (click)="changeDetailQty(-1)" aria-label="Giảm số lượng">−</button>
+                <button type="button" (click)="changeDetailQty(-1)">−</button>
                 <span>{{ detailQty() }}</span>
-                <button type="button" (click)="changeDetailQty(1)" aria-label="Tăng số lượng">+</button>
+                <button type="button" (click)="changeDetailQty(1)">+</button>
               </div>
             </div>
 
-            <p class="detail-description">{{ product.description || 'Sản phẩm chất lượng được tuyển chọn cho nhu cầu mua sắm hằng ngày.' }}</p>
+            <p class="detail-description">
+              {{ product.description || 'Sản phẩm chất lượng được tuyển chọn cho nhu cầu mua sắm hằng ngày.' }}
+            </p>
 
-            <button class="detail-add-btn" type="button" (click)="addDetailToCart(product)">
+            <button
+              class="detail-add-btn"
+              type="button"
+              (click)="addDetailToCart(product)"
+            >
               {{ auth.userRole() === 'Cashier' ? 'THÊM VÀO ĐƠN POS' : 'THÊM VÀO GIỎ' }}
             </button>
           </div>
@@ -139,31 +242,178 @@
     </div>
   }
 
+  <!-- FORM THÊM / SỬA SẢN PHẨM -->
   @if (showAddForm()) {
     <div class="modal-backdrop" (click)="showAddForm.set(false)">
-      <section class="product-modal add-product-modal" role="dialog" aria-modal="true" aria-label="Thêm sản phẩm" (click)="$event.stopPropagation()">
-        <button class="modal-close" type="button" aria-label="Đóng" (click)="showAddForm.set(false)">×</button>
-        <p class="eyebrow">QUẢN LÝ DANH MỤC</p><h2>Thêm sản phẩm</h2>
+
+      <section
+        class="product-modal add-product-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thông tin sản phẩm"
+        (click)="$event.stopPropagation()"
+      >
+        <button
+          class="modal-close"
+          type="button"
+          aria-label="Đóng"
+          (click)="showAddForm.set(false)"
+        >×</button>
+
+        <p class="eyebrow">QUẢN LÝ SẢN PHẨM</p>
+
+        <h2>
+          {{ editingProductId ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm mới' }}
+        </h2>
+
+        @if (errorMessage()) {
+          <p class="empty-results">{{ errorMessage() }}</p>
+        }
+
         <form #productForm="ngForm" (ngSubmit)="saveProduct()">
-          <label>Tên sản phẩm<input name="name" [(ngModel)]="newProduct.name" required /></label>
-          <div class="form-row"><label>Danh mục<input name="category" [(ngModel)]="newProduct.category" required placeholder="Ví dụ: Đồ uống" /></label><label>Đơn vị<input name="unit" [(ngModel)]="newProduct.unit" required placeholder="Ví dụ: Chai 500ml" /></label></div>
-          <label>Giá bán (VNĐ)<input name="price" type="number" min="1" [(ngModel)]="newProduct.price" required /></label>
-          <label class="image-upload">Hình ảnh sản phẩm (chọn được nhiều ảnh)<input type="file" accept="image/*" multiple (change)="onImageSelected($event)" />
+
+          <label>
+            Mã Barcode
+            <input
+              name="barcode"
+              [(ngModel)]="newProduct.barcode"
+              required
+              placeholder="Ví dụ: 8934673123456"
+            />
+          </label>
+
+          <label>
+            SKU
+            <input
+              name="sku"
+              [(ngModel)]="newProduct.sku"
+              placeholder="Ví dụ: SUA-VNM-180"
+            />
+          </label>
+
+          <label>
+            Tên sản phẩm
+            <input
+              name="name"
+              [(ngModel)]="newProduct.name"
+              required
+              placeholder="Nhập tên sản phẩm"
+            />
+          </label>
+
+          <div class="form-row">
+            <label>
+              Danh mục
+              <select
+                name="categoryId"
+                [(ngModel)]="newProduct.categoryId"
+                required
+              >
+                <option [ngValue]="0" disabled>Chọn danh mục</option>
+
+                @for (category of categoryOptions; track category.id) {
+                  <option [ngValue]="category.id">
+                    {{ category.name }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <label>
+              Đơn vị
+              <input
+                name="unit"
+                [(ngModel)]="newProduct.unit"
+                required
+                placeholder="Hộp, chai, gói..."
+              />
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>
+              Giá nhập (VNĐ)
+              <input
+                name="costPrice"
+                type="number"
+                min="0"
+                [(ngModel)]="newProduct.costPrice"
+                required
+              />
+            </label>
+
+            <label>
+              Giá bán (VNĐ)
+              <input
+                name="sellingPrice"
+                type="number"
+                min="1"
+                [(ngModel)]="newProduct.sellingPrice"
+                required
+              />
+            </label>
+          </div>
+
+          <label class="image-upload">
+            Hình ảnh sản phẩm
+            <input
+              type="file"
+              accept="image/*"
+              (change)="onImageSelected($event)"
+            />
+
             @if (imagePreviews().length > 0) {
               <div class="upload-preview-grid">
                 @for (img of imagePreviews(); track $index) {
                   <div class="upload-preview-item">
                     <img [src]="img" alt="Ảnh xem trước sản phẩm" />
-                    <button type="button" class="remove-img-btn" (click)="$event.preventDefault(); removePreviewImage($index)" aria-label="Xóa ảnh">×</button>
+                    <button
+                      type="button"
+                      class="remove-img-btn"
+                      (click)="removePreviewImage($index)"
+                    >×</button>
                   </div>
                 }
               </div>
-            } @else { <span>Chọn một hoặc nhiều ảnh từ thiết bị của bạn</span> }
+            } @else {
+              <span>Chọn ảnh sản phẩm từ thiết bị</span>
+            }
           </label>
-          <label>Mô tả<textarea name="description" rows="3" [(ngModel)]="newProduct.description"></textarea></label>
-          <div class="form-actions"><button type="button" class="cancel-button" (click)="showAddForm.set(false)">Hủy</button><button class="admin-add-button" type="submit" [disabled]="productForm.invalid">Lưu sản phẩm</button></div>
+
+          <label>
+            Mô tả
+            <textarea
+              name="description"
+              rows="3"
+              [(ngModel)]="newProduct.description"
+            ></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button
+              type="button"
+              class="cancel-button"
+              (click)="showAddForm.set(false)"
+            >
+              Hủy
+            </button>
+
+            <button
+              class="admin-add-button"
+              type="submit"
+              [disabled]="productForm.invalid || saving()"
+            >
+              {{
+                saving()
+                  ? 'Đang lưu...'
+                  : (editingProductId ? 'Cập nhật' : 'Lưu sản phẩm')
+              }}
+            </button>
+          </div>
+
         </form>
       </section>
     </div>
   }
+
 </section>

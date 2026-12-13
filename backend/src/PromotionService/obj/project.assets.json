@@ -3064,23 +3064,23 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\ASUS\\.nuget\\packages\\": {},
+    "C:\\Users\\ACER\\.nuget\\packages\\": {},
     "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "D:\\SOA\\MiniMart\\backend\\src\\PromotionService\\PromotionService.csproj",
+      "projectUniqueName": "E:\\MiniMart\\backend\\src\\PromotionService\\PromotionService.csproj",
       "projectName": "PromotionService",
-      "projectPath": "D:\\SOA\\MiniMart\\backend\\src\\PromotionService\\PromotionService.csproj",
-      "packagesPath": "C:\\Users\\ASUS\\.nuget\\packages\\",
-      "outputPath": "D:\\SOA\\MiniMart\\backend\\src\\PromotionService\\obj\\",
+      "projectPath": "E:\\MiniMart\\backend\\src\\PromotionService\\PromotionService.csproj",
+      "packagesPath": "C:\\Users\\ACER\\.nuget\\packages\\",
+      "outputPath": "E:\\MiniMart\\backend\\src\\PromotionService\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [
         "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
       ],
       "configFilePaths": [
-        "C:\\Users\\ASUS\\AppData\\Roaming\\NuGet\\NuGet.Config",
+        "C:\\Users\\ACER\\AppData\\Roaming\\NuGet\\NuGet.Config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
       ],
@@ -3095,8 +3095,8 @@
         "net9.0": {
           "targetAlias": "net9.0",
           "projectReferences": {
-            "D:\\SOA\\MiniMart\\backend\\src\\MiniMart.Shared\\MiniMart.Shared.csproj": {
-              "projectPath": "D:\\SOA\\MiniMart\\backend\\src\\MiniMart.Shared\\MiniMart.Shared.csproj"
+            "E:\\MiniMart\\backend\\src\\MiniMart.Shared\\MiniMart.Shared.csproj": {
+              "projectPath": "E:\\MiniMart\\backend\\src\\MiniMart.Shared\\MiniMart.Shared.csproj"
             }
           }
         }
@@ -3157,7 +3157,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.305/PortableRuntimeIdentifierGraph.json"
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.318/PortableRuntimeIdentifierGraph.json"
       }
     }
   }

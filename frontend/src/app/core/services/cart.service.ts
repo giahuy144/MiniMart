@@ -9,6 +9,14 @@ export interface StoreProduct {
   tone: string;
   imageUrl?: string;
   description?: string;
+
+  // Các trường lấy từ ProductService backend
+  barcode?: string;
+  sku?: string;
+  costPrice?: number;
+  categoryId?: number;
+  supplierId?: number | null;
+  status?: string;
 }
 export interface CartItem extends StoreProduct {
   quantity: number;
