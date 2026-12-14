@@ -15,6 +15,7 @@ import { environment } from '../../../../environments/environment';
 export class LoginComponent {
   readonly isDev = !environment.production;
   readonly demoAccounts = [
+    { role: 'PromotionManager', label: 'Quản lý khuyến mãi', email: 'promo@gmail.com', landingPath: '/promotions' },
     { role: 'Admin', label: 'Quản trị viên', email: 'admin@minimart.vn' },
     { role: 'Cashier', label: 'Thu ngân', email: 'cashier@minimart.vn' },
     { role: 'Stockkeeper', label: 'Nhân viên kho', email: 'stock@minimart.vn' },
@@ -24,6 +25,7 @@ export class LoginComponent {
   isLoading = signal(false);
   errorMsg = signal('');
   showPwd = signal(false);
+  private quickLandingPath: string | null = null;
   constructor(
     private auth: AuthService,
     private router: Router,
@@ -39,7 +41,9 @@ export class LoginComponent {
       next: (r) => {
         this.isLoading.set(false);
         if (r.success) {
-          this.router.navigateByUrl(this.auth.homePathForRole(r.data?.role));
+          const landingPath = this.quickLandingPath ?? this.auth.homePathForRole(r.data?.role);
+          this.quickLandingPath = null;
+          this.router.navigateByUrl(landingPath);
         } else this.errorMsg.set(r.message || 'Đăng nhập thất bại.');
       },
       error: (e) => {
@@ -56,10 +60,11 @@ export class LoginComponent {
   }
 
   // Đăng nhập nhanh cho môi trường dev (dùng tài khoản demo; khi nối backend thật cần seed các tài khoản này)
-  quickLogin(email: string): void {
+  quickLogin(email: string, landingPath?: string): void {
     if (!this.isDev) return;
     this.form.email = email;
     this.form.password = 'demo';
+    this.quickLandingPath = landingPath ?? null;
     this.onSubmit();
   }
 }

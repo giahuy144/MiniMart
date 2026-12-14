@@ -17,17 +17,24 @@
     <div class="kpi-card border-danger"><span class="kpi-label text-danger">Hết hàng</span><span class="kpi-value text-danger">{{ outCount() }}</span><span class="kpi-sub">Tồn kho bằng 0</span></div>
   </div>
 
-  <div class="filter-bar"><input type="text" placeholder="Tìm theo tên sản phẩm, mã SKU..." class="search-input" /><select class="filter-select"><option>Tất cả trạng thái</option><option>Chỉ hàng sắp hết</option><option>Hết hàng</option><option>Đủ tồn kho</option></select></div>
+  @if (notice()) { <div class="inventory-notice" role="status">{{ notice() }}</div> }
+  <div class="filter-bar">
+    <input type="search" placeholder="Tìm theo tên sản phẩm, mã SKU hoặc barcode..." class="search-input" aria-label="Tìm sản phẩm" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" />
+    <select class="filter-select" aria-label="Lọc trạng thái tồn kho" [ngModel]="stockFilter()" (ngModelChange)="stockFilter.set($event)">
+      <option value="all">Tất cả trạng thái</option><option value="low">Chỉ hàng sắp hết</option><option value="out">Hết hàng</option><option value="safe">Đủ tồn kho</option>
+    </select>
+    @if (searchTerm() || stockFilter() !== 'all') { <button class="btn-action" type="button" (click)="clearFilters()">Xóa lọc</button> }
+  </div>
 
   <div class="table-card"><table class="inventory-table">
     <thead><tr><th>Mã SKU / Barcode</th><th>Tên hàng hóa</th><th>Danh mục</th><th class="text-right">Tồn thực tế</th><th class="text-right">Tồn tối thiểu</th><th>Trạng thái</th><th>Cập nhật lần cuối</th><th class="text-center">Thao tác</th></tr></thead>
-    <tbody>@for (item of items(); track item.id) {
+    <tbody>@for (item of visibleItems(); track item.id) {
       <tr [class.row-warning]="item.quantity > 0 && item.quantity <= item.minimum" [class.row-danger]="item.quantity === 0">
         <td class="font-mono">{{ item.sku }}</td><td class="font-bold">{{ item.name }}</td><td>{{ item.category }}</td>
         <td class="text-right font-mono font-bold" [class.text-warning]="item.quantity > 0 && item.quantity <= item.minimum" [class.text-danger]="item.quantity === 0" [class.text-emerald]="item.quantity > item.minimum">{{ item.quantity }} {{ item.unit }}</td>
         <td class="text-right font-mono">{{ item.minimum }} {{ item.unit }}</td>
         <td>@if (item.quantity === 0) { <span class="badge badge-danger">Hết hàng</span> } @else if (item.quantity <= item.minimum) { <span class="badge badge-warning">Sắp hết hàng</span> } @else { <span class="badge badge-success">An toàn</span> }</td>
-        <td>{{ item.updatedAt }}</td><td class="text-center"><button class="btn-action" type="button">Lịch sử thẻ kho</button>
+        <td>{{ item.updatedAt }}</td><td class="text-center"><button class="btn-action" type="button" (click)="historyProductId.set(item.id)">Lịch sử thẻ kho</button>
           @if (item.quantity === 0) { <button class="btn-action-danger" type="button" (click)="openReceipt(item, true)">Nhập khẩn cấp</button> }
           @else if (item.quantity <= item.minimum) { <button class="btn-action-primary" type="button" (click)="openReceipt(item)">Nhập kho</button> }
           @else { <button class="btn-action" type="button" (click)="openReceipt(item)">Nhập kho</button> }
@@ -37,8 +44,32 @@
           }
         </td>
       </tr>
-    } @empty { <tr><td colspan="8" class="empty-stock">Chưa có mặt hàng trong kho.</td></tr> }</tbody>
+    } @empty { <tr><td colspan="8" class="empty-stock">Không tìm thấy sản phẩm phù hợp. <button class="btn-action" type="button" (click)="clearFilters()">Xóa bộ lọc</button></td></tr> }</tbody>
   </table></div>
+
+  @if (historyProductId()) {
+    <div class="dialog-backdrop" (click)="closeHistory()">
+      <section class="receipt-dialog" role="dialog" aria-modal="true" aria-labelledby="history-title" (click)="$event.stopPropagation()">
+        <button class="dialog-close" type="button" aria-label="Đóng" (click)="closeHistory()">×</button>
+        <p class="dialog-eyebrow">THEO DÕI NHẬP KHO</p>
+        <h2 id="history-title">Lịch sử thẻ kho</h2>
+        <p class="dialog-description">{{ productName(historyProductId()) }}</p>
+        @if (historyEntries().length) {
+          <div class="stock-history-list">
+            @for (entry of historyEntries(); track $index) {
+              <article class="stock-history-entry">
+                <strong>+{{ entry['quantity'] }}</strong>
+                <span>{{ entry['createdAt'] }}</span>
+                <small>Nhà cung cấp: {{ entry['supplier'] || 'Chưa ghi' }} · Giá nhập: {{ historyPrice(entry) | number }} ₫</small>
+                @if (entry['note']) { <small>{{ entry['note'] }}</small> }
+              </article>
+            }
+          </div>
+        } @else { <p class="empty-stock">Chưa có lịch sử nhập kho cho sản phẩm này.</p> }
+        <div class="dialog-actions"><button type="button" class="cancel-button" (click)="closeHistory()">Đóng</button></div>
+      </section>
+    </div>
+  }
 
   @if (receiptOpen()) {
     <div class="dialog-backdrop" (click)="receiptOpen.set(false)">
@@ -57,6 +88,7 @@
           <label>Số lượng nhập
             <div class="quantity-input"><input name="quantity" type="number" min="1" step="1" [ngModel]="quantityToReceive()" (ngModelChange)="quantityToReceive.set($event)" required /><span>{{ unitFor(selectedProductId()) }}</span></div>
           </label>
+          <label>Giá nhập mỗi đơn vị (VNĐ)<input name="importPrice" type="number" min="0" step="100" [ngModel]="importPrice()" (ngModelChange)="importPrice.set($event)" /></label>
           <label>Nhà cung cấp<input name="supplier" [ngModel]="supplier()" (ngModelChange)="supplier.set($event)" placeholder="Nhập tên nhà cung cấp" /></label>
           <label>Ghi chú<textarea name="note" rows="3" [ngModel]="receiptNote()" (ngModelChange)="receiptNote.set($event)" placeholder="Số chứng từ hoặc ghi chú thêm"></textarea></label>
           <div class="dialog-actions"><button type="button" class="cancel-button" (click)="receiptOpen.set(false)">Hủy</button><button type="submit" class="save-receipt" [disabled]="receiptForm.invalid || !selectedProductId()">{{ urgentReceipt() ? 'Xác nhận nhập khẩn cấp' : 'Lưu phiếu nhập' }}</button></div>

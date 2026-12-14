@@ -10,7 +10,8 @@ public class CreateUserDtoValidator : AbstractValidator<CreateUserDto>
     {
         RoleConstants.Admin,
         RoleConstants.Cashier,
-        RoleConstants.Stockkeeper
+        RoleConstants.Stockkeeper,
+        RoleConstants.PromotionManager
     };
 
     public CreateUserDtoValidator()
@@ -40,7 +41,7 @@ public class CreateUserDtoValidator : AbstractValidator<CreateUserDto>
         RuleFor(x => x.Role)
             .NotEmpty().WithMessage("Vai trò không được để trống.")
             .Must(r => InternalRoles.Contains(r, StringComparer.OrdinalIgnoreCase))
-            .WithMessage("Vai trò nội bộ phải là Admin, Cashier hoặc Stockkeeper.");
+            .WithMessage("Vai trò nội bộ phải là Admin, Cashier, Stockkeeper hoặc PromotionManager.");
     }
 }
 
@@ -51,7 +52,8 @@ public class UpdateUserRoleDtoValidator : AbstractValidator<UpdateUserRoleDto>
         RoleConstants.Admin,
         RoleConstants.Cashier,
         RoleConstants.Stockkeeper,
-        RoleConstants.Customer
+        RoleConstants.Customer,
+        RoleConstants.PromotionManager
     };
 
     public UpdateUserRoleDtoValidator()
@@ -59,6 +61,6 @@ public class UpdateUserRoleDtoValidator : AbstractValidator<UpdateUserRoleDto>
         RuleFor(x => x.Role)
             .NotEmpty().WithMessage("Vai trò không được để trống.")
             .Must(r => AllRoles.Contains(r, StringComparer.OrdinalIgnoreCase))
-            .WithMessage("Vai trò không hợp lệ. Chỉ chấp nhận Admin, Cashier, Stockkeeper hoặc Customer.");
+            .WithMessage("Vai trò không hợp lệ. Chỉ chấp nhận Admin, Cashier, Stockkeeper, PromotionManager hoặc Customer.");
     }
 }

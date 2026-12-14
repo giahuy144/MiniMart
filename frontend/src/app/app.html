@@ -19,11 +19,15 @@
         @if (auth.userRole() === 'Stockkeeper') {
           <a routerLink="/inventory" routerLinkActive="active">Tồn kho</a>
         }
+        @if (auth.userRole() === 'PromotionManager') {
+          <a routerLink="/promotions" routerLinkActive="active">Khuyến mãi</a>
+        }
         @if (auth.userRole() === 'Admin') {
           <a routerLink="/reports" routerLinkActive="active">Báo cáo</a>
           <a routerLink="/products" routerLinkActive="active">Sản phẩm</a>
           <a routerLink="/pos" routerLinkActive="active">Bán hàng</a>
           <a routerLink="/inventory" routerLinkActive="active">Tồn kho</a>
+          <a routerLink="/promotions" routerLinkActive="active">Khuyến mãi</a>
         }
       </nav>
       <div class="account">

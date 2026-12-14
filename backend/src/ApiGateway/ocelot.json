@@ -108,9 +108,9 @@
       }
     },
     {
-      "UpstreamPathTemplate": "/api/import-receipts/{everything}",
+      "UpstreamPathTemplate": "/api/inventory/import-receipts/{everything}",
       "UpstreamHttpMethod": [ "GET", "POST", "PUT", "DELETE" ],
-      "DownstreamPathTemplate": "/api/import-receipts/{everything}",
+      "DownstreamPathTemplate": "/api/inventory/import-receipts/{everything}",
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         { "Host": "localhost", "Port": 5003 }
@@ -150,6 +150,9 @@
       "AuthenticationOptions": {
         "AuthenticationProviderKey": "Bearer",
         "AllowedScopes": []
+      },
+      "RouteClaimsRequirement": {
+        "Role": "Admin,PromotionManager"
       }
     },
     {

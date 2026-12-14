@@ -25,12 +25,28 @@ export class StockListComponent {
     { id: 'apple', sku: 'SKU-FRUIT-01', name: 'Táo đỏ nhập khẩu', category: 'Trái cây', quantity: 12, unit: 'kg', minimum: 15, updatedAt: '01/11/2026 17:30' },
   ];
   readonly items = signal<StockItem[]>(this.loadItems());
+  readonly searchTerm = signal('');
+  readonly stockFilter = signal('all');
+  readonly historyProductId = signal<string | null>(null);
+  readonly notice = signal('');
+  readonly visibleItems = computed(() => {
+    const term = this.searchTerm().trim().toLocaleLowerCase('vi');
+    return this.items().filter(item => {
+      const matchesSearch = !term || `${item.name} ${item.sku} ${item.id} ${item.category}`.toLocaleLowerCase('vi').includes(term);
+      const matchesStatus = this.stockFilter() === 'all' ||
+        (this.stockFilter() === 'low' && item.quantity > 0 && item.quantity <= item.minimum) ||
+        (this.stockFilter() === 'out' && item.quantity === 0) ||
+        (this.stockFilter() === 'safe' && item.quantity > item.minimum);
+      return matchesSearch && matchesStatus;
+    });
+  });
   readonly receiptOpen = signal(false);
   readonly urgentReceipt = signal(false);
   readonly selectedProductId = signal('');
   readonly quantityToReceive = signal(1);
   readonly supplier = signal('');
   readonly receiptNote = signal('');
+  readonly importPrice = signal(0);
 
   readonly productModalOpen = signal(false);
   readonly editingProductId = signal<string | null>(null);
@@ -51,11 +67,29 @@ export class StockListComponent {
   readonly outCount = computed(() => this.items().filter(item => item.quantity === 0).length);
   unitFor(id: string): string { return this.items().find(item => item.id === id)?.unit ?? 'đơn vị'; }
 
+  readonly historyEntries = computed(() => {
+    const selected = this.historyProductId();
+    try {
+      const entries = JSON.parse(localStorage.getItem('minimart_stock_receipts') ?? '[]') as Array<Record<string, unknown>>;
+      return entries.filter(entry => !selected || String(entry['productId']) === selected);
+    } catch { return []; }
+  });
+
+  productName(id: unknown): string { return this.items().find(item => item.id === String(id))?.name ?? 'Sản phẩm đã xóa'; }
+  historyPrice(entry: Record<string, unknown>): number { return Number(entry['importPrice'] ?? 0); }
+  clearFilters(): void { this.searchTerm.set(''); this.stockFilter.set('all'); }
+  closeHistory(): void { this.historyProductId.set(null); }
+  private showNotice(message: string): void {
+    this.notice.set(message);
+    window.setTimeout(() => { if (this.notice() === message) this.notice.set(''); }, 3500);
+  }
+
   openReceipt(item?: StockItem, urgent = false): void {
     this.selectedProductId.set(item?.id ?? '');
     this.quantityToReceive.set(1);
     this.supplier.set('');
     this.receiptNote.set('');
+    this.importPrice.set(0);
     this.urgentReceipt.set(urgent);
     this.receiptOpen.set(true);
   }
@@ -63,7 +97,7 @@ export class StockListComponent {
   submitReceipt(): void {
     const id = this.selectedProductId();
     const amount = Number(this.quantityToReceive());
-    if (!id || !Number.isInteger(amount) || amount < 1) return;
+    if (!id || !Number.isInteger(amount) || amount < 1 || this.importPrice() < 0) return;
     const timestamp = new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
     const updated = this.items().map(item => item.id === id
       ? { ...item, quantity: item.quantity + amount, updatedAt: timestamp }
@@ -71,9 +105,10 @@ export class StockListComponent {
     this.items.set(updated);
     localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
     const receipts = JSON.parse(localStorage.getItem('minimart_stock_receipts') ?? '[]') as unknown[];
-    receipts.unshift({ productId: id, quantity: amount, supplier: this.supplier().trim(), note: this.receiptNote().trim(), urgent: this.urgentReceipt(), createdAt: timestamp });
+    receipts.unshift({ productId: id, quantity: amount, importPrice: Number(this.importPrice()), supplier: this.supplier().trim(), note: this.receiptNote().trim(), urgent: this.urgentReceipt(), createdAt: timestamp });
     localStorage.setItem('minimart_stock_receipts', JSON.stringify(receipts));
     this.receiptOpen.set(false);
+    this.showNotice('Đã tạo phiếu nhập và cập nhật số lượng tồn kho.');
   }
 
   openProductModal(item?: StockItem): void {
@@ -165,12 +200,16 @@ export class StockListComponent {
     this.items.set(updated);
     localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
     this.productModalOpen.set(false);
+    this.showNotice(editId ? 'Đã cập nhật sản phẩm.' : 'Đã thêm sản phẩm vào danh sách tồn kho.');
   }
 
   deleteProduct(id: string): void {
+    const item = this.items().find(candidate => candidate.id === id);
+    if (!item || !window.confirm(`Xóa ${item.name} khỏi danh sách tồn kho?`)) return;
     const updated = this.items().filter(item => item.id !== id);
     this.items.set(updated);
     localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
+    this.showNotice('Đã xóa sản phẩm khỏi danh sách.');
   }
 
   private loadItems(): StockItem[] {

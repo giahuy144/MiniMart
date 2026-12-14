@@ -52,6 +52,11 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'promotions',
+    canActivate: [authGuard, roleGuard], data: { roles: ['Admin', 'PromotionManager'] },
+    loadComponent: () => import('./features/promotions/promotion-list/promotion-list.component').then(m => m.PromotionListComponent),
+  },
+  {
     path: 'reports',
     canActivate: [authGuard, roleGuard], data: { roles: ['Admin'] },
     loadComponent: () =>

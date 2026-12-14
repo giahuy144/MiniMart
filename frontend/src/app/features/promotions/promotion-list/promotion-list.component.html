@@ -1,0 +1,69 @@
+<section class="promotion-page">
+  <header class="page-heading">
+    <div><p class="eyebrow">QUẢN LÝ ƯU ĐÃI</p><h1>Khuyến mãi</h1><p>Theo dõi mã giảm giá, thời hạn và lượt sử dụng.</p></div>
+    <button class="primary-button" type="button" (click)="openCreate()">+ Tạo khuyến mãi</button>
+  </header>
+
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+  @if (error()) { <div class="error" role="alert">{{ error() }} <button type="button" (click)="error.set('')">Đóng</button></div> }
+
+  <section class="calculator card">
+    <div><p class="eyebrow">DÙNG THỬ MÃ</p><h2>Tính mức giảm</h2><p>Kiểm tra điều kiện và tổng tiền sau ưu đãi.</p></div>
+    <div class="calculator-fields">
+      <label>Mã khuyến mãi<input [ngModel]="calculatorCode()" (ngModelChange)="calculatorCode.set($event)" placeholder="VD: CHAOMUNG" /></label>
+      <label>Giá trị đơn hàng (₫)<input type="number" min="0" [ngModel]="cartTotal()" (ngModelChange)="cartTotal.set($event)" /></label>
+      <button class="primary-button" type="button" (click)="calculate()">Tính giảm giá</button>
+    </div>
+    @if (calculation(); as result) { <div class="calculation-result" role="status"><strong>{{ result.message }}</strong><span>Giảm: {{ money(result.discount) }}</span><span>Thanh toán: {{ money(result.final) }}</span></div> }
+  </section>
+
+  <section class="card list-card">
+    <div class="list-toolbar">
+      <div><h2>Danh sách mã</h2><p>{{ visibleItems().length }} khuyến mãi</p></div>
+      <div class="filters"><input type="search" aria-label="Tìm mã khuyến mãi" placeholder="Tìm theo mã hoặc tên..." [ngModel]="query()" (ngModelChange)="query.set($event)" /><label class="toggle"><input type="checkbox" [ngModel]="activeOnly()" (ngModelChange)="activeOnly.set($event)" />Chỉ đang áp dụng</label></div>
+    </div>
+    @if (loading()) { <p class="empty">Đang tải dữ liệu...</p> }
+    <div class="table-scroll"><table>
+      <thead><tr><th>Mã / Tên</th><th>Mức giảm</th><th>Điều kiện</th><th>Thời hạn</th><th>Lượt dùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+      <tbody>
+        @for (item of visibleItems(); track item.id) {
+          <tr>
+            <td><strong class="promo-code">{{ item.code }}</strong><span class="subtext">{{ item.name }}</span><small>{{ item.description }}</small></td>
+            <td>{{ item.discountType === 'Percentage' ? item.discountValue + '%' : money(item.discountValue) }}@if (item.maxDiscountAmount) { <small>Tối đa {{ money(item.maxDiscountAmount) }}</small> }</td>
+            <td>Từ {{ money(item.minOrderAmount) }}</td>
+            <td>{{ item.startDate | date:'dd/MM/yyyy' }} – {{ item.endDate | date:'dd/MM/yyyy' }}</td>
+            <td>{{ item.usedCount }} / {{ item.usageLimit }}</td>
+            <td><span class="status" [class.status-live]="status(item) === 'Đang áp dụng'">{{ status(item) }}</span></td>
+            <td class="actions"><button type="button" (click)="openEdit(item)">Sửa</button>@if (item.isActive) { <button class="danger-action" type="button" (click)="deactivate(item)">Ngừng</button> }</td>
+          </tr>
+        } @empty { <tr><td class="empty" colspan="7">Không tìm thấy mã khuyến mãi phù hợp.</td></tr> }
+      </tbody>
+    </table></div>
+  </section>
+
+  @if (modalOpen()) {
+    <div class="backdrop" (click)="modalOpen.set(false)">
+      <section class="modal card" role="dialog" aria-modal="true" aria-labelledby="promotion-form-title" (click)="$event.stopPropagation()">
+        <button class="close" type="button" aria-label="Đóng" (click)="modalOpen.set(false)">×</button>
+        <p class="eyebrow">THÔNG TIN ƯU ĐÃI</p><h2 id="promotion-form-title">{{ editingId() ? 'Sửa khuyến mãi' : 'Tạo khuyến mãi' }}</h2>
+        <form (ngSubmit)="save()">
+          <div class="form-grid">
+            <label>Mã khuyến mãi *<input name="code" required maxlength="50" [ngModel]="form().code" (ngModelChange)="setField('code', $event)" placeholder="VD: SALE10" /></label>
+            <label>Tên chương trình *<input name="name" required [ngModel]="form().name" (ngModelChange)="setField('name', $event)" /></label>
+            <label>Loại giảm giá<select name="type" [ngModel]="form().discountType" (ngModelChange)="setField('discountType', $event)"><option value="Percentage">Theo phần trăm</option><option value="FixedAmount">Số tiền cố định</option></select></label>
+            <label>Mức giảm *<input name="value" type="number" min="0.01" step="0.01" required [ngModel]="form().discountValue" (ngModelChange)="setField('discountValue', $event)" /></label>
+            <label>Giảm tối đa (để trống nếu không giới hạn)<input name="max" type="number" min="0" [ngModel]="form().maxDiscountAmount" (ngModelChange)="setField('maxDiscountAmount', $event === '' ? null : +$event)" /></label>
+            <label>Đơn hàng tối thiểu (₫)<input name="min" type="number" min="0" [ngModel]="form().minOrderAmount" (ngModelChange)="setField('minOrderAmount', $event)" /></label>
+            <label>Bắt đầu<input name="start" type="datetime-local" required [ngModel]="form().startDate" (ngModelChange)="setField('startDate', $event)" /></label>
+            <label>Kết thúc<input name="end" type="datetime-local" required [ngModel]="form().endDate" (ngModelChange)="setField('endDate', $event)" /></label>
+            <label>Giới hạn lượt dùng<input name="limit" type="number" min="1" required [ngModel]="form().usageLimit" (ngModelChange)="setField('usageLimit', $event)" /></label>
+            <label class="check-field"><input name="active" type="checkbox" [ngModel]="form().isActive" (ngModelChange)="setField('isActive', $event)" />Đang kích hoạt</label>
+          </div>
+          <label>Mô tả<textarea name="description" rows="3" [ngModel]="form().description" (ngModelChange)="setField('description', $event)"></textarea></label>
+          @if (error()) { <p class="form-error">{{ error() }}</p> }
+          <div class="modal-actions"><button class="secondary-button" type="button" (click)="modalOpen.set(false)">Hủy</button><button class="primary-button" type="submit">Lưu khuyến mãi</button></div>
+        </form>
+      </section>
+    </div>
+  }
+</section>

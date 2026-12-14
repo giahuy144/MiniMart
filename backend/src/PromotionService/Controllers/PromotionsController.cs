@@ -18,6 +18,42 @@ public class PromotionsController : ControllerBase
         _context = context;
     }
 
+    [HttpPost]
+    public async Task<ActionResult<ApiResponse<PromotionDto>>> CreatePromotion([FromBody] SavePromotionRequestDto request)
+    {
+        var error = ValidatePromotion(request);
+        if (error != null) return BadRequest(ApiResponse<PromotionDto>.Fail(error));
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (await _context.Promotions.AnyAsync(p => p.Code.ToUpper() == code)) return Conflict(ApiResponse<PromotionDto>.Fail("Mã khuyến mãi đã tồn tại."));
+        var promotion = new Promotion(); Apply(promotion, request, code);
+        _context.Promotions.Add(promotion); await _context.SaveChangesAsync();
+        return CreatedAtAction(nameof(GetPromotionByCode), new { code }, ApiResponse<PromotionDto>.Ok(ToDto(promotion)));
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<ApiResponse<PromotionDto>>> UpdatePromotion(int id, [FromBody] SavePromotionRequestDto request)
+    {
+        var error = ValidatePromotion(request);
+        if (error != null) return BadRequest(ApiResponse<PromotionDto>.Fail(error));
+        var promotion = await _context.Promotions.FirstOrDefaultAsync(p => p.Id == id);
+        if (promotion == null) return NotFound(ApiResponse<PromotionDto>.Fail("Không tìm thấy khuyến mãi."));
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (await _context.Promotions.AnyAsync(p => p.Id != id && p.Code.ToUpper() == code)) return Conflict(ApiResponse<PromotionDto>.Fail("Mã khuyến mãi đã tồn tại."));
+        Apply(promotion, request, code); await _context.SaveChangesAsync();
+        return Ok(ApiResponse<PromotionDto>.Ok(ToDto(promotion)));
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeletePromotion(int id)
+    {
+        var promotion = await _context.Promotions.Include(p => p.Usages).FirstOrDefaultAsync(p => p.Id == id);
+        if (promotion == null) return NotFound(ApiResponse<bool>.Fail("Không tìm thấy khuyến mãi."));
+        if (promotion.Usages.Count > 0 || promotion.UsedCount > 0) promotion.IsActive = false;
+        else _context.Promotions.Remove(promotion);
+        await _context.SaveChangesAsync();
+        return Ok(ApiResponse<bool>.Ok(true, "Đã ngừng áp dụng khuyến mãi."));
+    }
+
     [HttpGet]
     public async Task<ActionResult<ApiResponse<List<PromotionDto>>>> GetPromotions([FromQuery] bool? activeOnly)
     {
@@ -140,8 +176,12 @@ public class PromotionsController : ControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> RecordUsage([FromBody] RecordUsageRequestDto request)
     {
         var promo = await _context.Promotions.FirstOrDefaultAsync(p => p.Code.ToLower() == request.PromoCode.Trim().ToLower());
-        if (promo != null)
+        if (promo == null) return NotFound(ApiResponse<bool>.Fail("Promotion code was not found."));
         {
+            if (!promo.IsActive || promo.StartDate > DateTime.UtcNow || promo.EndDate < DateTime.UtcNow || promo.UsedCount >= promo.UsageLimit)
+                return BadRequest(ApiResponse<bool>.Fail("Promotion is inactive or exhausted."));
+            if (await _context.PromotionUsages.AnyAsync(u => u.PromotionId == promo.Id && u.OrderId == request.OrderId && u.Status == "Used"))
+                return Conflict(ApiResponse<bool>.Fail("Promotion already recorded for this order."));
             promo.UsedCount += 1;
             _context.PromotionUsages.Add(new PromotionUsage
             {
@@ -162,17 +202,30 @@ public class PromotionsController : ControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> RollbackUsage([FromBody] RollbackUsageRequestDto request)
     {
         var promo = await _context.Promotions.FirstOrDefaultAsync(p => p.Code.ToLower() == request.PromoCode.Trim().ToLower());
-        if (promo != null && promo.UsedCount > 0)
+        if (promo == null) return NotFound(ApiResponse<bool>.Fail("Promotion code was not found."));
         {
-            promo.UsedCount -= 1;
-            var usage = await _context.PromotionUsages.FirstOrDefaultAsync(u => u.OrderId == request.OrderId && u.Status == "Used");
-            if (usage != null)
-            {
-                usage.Status = "Reverted";
-            }
+            var usage = await _context.PromotionUsages.FirstOrDefaultAsync(u => u.PromotionId == promo.Id && u.OrderId == request.OrderId && u.Status == "Used");
+            if (usage == null) return NotFound(ApiResponse<bool>.Fail("Usage record for this order was not found."));
+            promo.UsedCount = Math.Max(0, promo.UsedCount - 1);
+            usage.Status = "Reverted";
             await _context.SaveChangesAsync();
         }
 
         return Ok(ApiResponse<bool>.Ok(true, "Hoàn lại lượt khuyến mãi thành công."));
     }
+
+    private static string? ValidatePromotion(SavePromotionRequestDto r)
+    {
+        if (r.DiscountType is not ("Percentage" or "FixedAmount")) return "DiscountType must be Percentage or FixedAmount.";
+        if (r.EndDate <= r.StartDate) return "EndDate must be later than StartDate.";
+        if (r.DiscountType == "Percentage" && r.DiscountValue > 100) return "Percentage discount cannot exceed 100.";
+        return null;
+    }
+    private static void Apply(Promotion p, SavePromotionRequestDto r, string code)
+    {
+        p.Code=code; p.Name=r.Name.Trim(); p.Description=r.Description.Trim(); p.DiscountType=r.DiscountType;
+        p.DiscountValue=r.DiscountValue; p.MaxDiscountAmount=r.MaxDiscountAmount; p.MinOrderAmount=r.MinOrderAmount;
+        p.StartDate=r.StartDate.ToUniversalTime(); p.EndDate=r.EndDate.ToUniversalTime(); p.UsageLimit=r.UsageLimit; p.IsActive=r.IsActive;
+    }
+    private static PromotionDto ToDto(Promotion p) => new() { Id=p.Id, Code=p.Code, Name=p.Name, Description=p.Description, DiscountType=p.DiscountType, DiscountValue=p.DiscountValue, MaxDiscountAmount=p.MaxDiscountAmount, MinOrderAmount=p.MinOrderAmount, StartDate=p.StartDate, EndDate=p.EndDate, UsageLimit=p.UsageLimit, UsedCount=p.UsedCount, IsActive=p.IsActive };
 }

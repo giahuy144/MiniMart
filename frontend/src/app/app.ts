@@ -18,6 +18,7 @@ export class App {
   roleLabel(): string {
     switch (this.auth.userRole()) {
       case 'Admin': return 'Quản trị viên';
+      case 'PromotionManager': return 'Quản lý khuyến mãi';
       case 'Cashier': return 'Thu ngân';
       case 'Stockkeeper': return 'Nhân viên kho';
       case 'Customer': return 'Khách hàng';
