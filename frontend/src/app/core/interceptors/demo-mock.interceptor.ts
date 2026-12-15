@@ -86,7 +86,7 @@ function inferRoleFromEmail(email: string): string {
 }
 
 export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
-  if (!environment.demoMode || !req.url.includes('/api/')) {
+  if (!environment.demoMode || !req.url.includes('/api/') || !req.url.includes('localhost:5000')) {
     return next(req);
   }
 
