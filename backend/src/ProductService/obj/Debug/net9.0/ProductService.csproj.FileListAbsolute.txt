@@ -178,3 +178,4 @@ E:\MiniMart\backend\src\ProductService\obj\Debug\net9.0\refint\ProductService.dl
 E:\MiniMart\backend\src\ProductService\obj\Debug\net9.0\ProductService.pdb
 E:\MiniMart\backend\src\ProductService\obj\Debug\net9.0\ProductService.genruntimeconfig.cache
 E:\MiniMart\backend\src\ProductService\obj\Debug\net9.0\ref\ProductService.dll
+E:\MiniMart\backend\src\ProductService\obj\Debug\net9.0\swae.build.ex.cache
