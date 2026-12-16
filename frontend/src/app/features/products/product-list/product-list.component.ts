@@ -146,10 +146,12 @@ export class ProductListComponent implements OnInit {
       next: response => {
         const categories = this.extractList(response);
 
-        this.categoryOptions = categories.map(item => ({
-          id: Number(item.id ?? item.Id),
-          name: item.name ?? item.Name
-        }));
+        if (categories.length > 0) {
+          this.categoryOptions = categories.map(item => ({
+            id: Number(item.id ?? item.Id),
+            name: item.name ?? item.Name
+          }));
+        }
 
         this.categories = [
           'Tất cả',
@@ -158,7 +160,8 @@ export class ProductListComponent implements OnInit {
       },
       error: error => {
         console.error('Lỗi tải danh mục:', error);
-        
+        this.categoryOptions = [];
+        this.categories = ['Tất cả'];
       }
     });
   }
@@ -195,6 +198,7 @@ export class ProductListComponent implements OnInit {
       },
       error: error => {
         console.error('Lỗi lấy sản phẩm từ API:', error);
+        this.products.set([]);
         this.errorMessage.set(
           'Không thể tải sản phẩm. Hãy kiểm tra ProductService và kết nối MySQL.'
         );
@@ -217,6 +221,15 @@ export class ProductListComponent implements OnInit {
 
   getProductImages(product: StoreProduct): string[] {
     return product.imageUrl ? [product.imageUrl] : [];
+  }
+
+  onProductImageError(product: StoreProduct, event: Event): void {
+    if (product.imageUrl === '/products/placeholder.svg') return;
+
+    const image = event.target as HTMLImageElement;
+    product.imageUrl = '/products/placeholder.svg';
+    image.src = '/products/placeholder.svg';
+    this.products.update(items => [...items]);
   }
 
   changeDetailQty(delta: number): void {
