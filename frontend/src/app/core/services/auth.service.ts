@@ -1,7 +1,8 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, tap } from 'rxjs';
+import { Observable, catchError, tap, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
 import { AuthResponse, LoginRequest, RegisterRequest, UserInfo } from '../models/auth.model';
@@ -20,6 +21,17 @@ export class AuthService {
   readonly userRole   = computed(() => this._user()?.role ?? '');
   readonly fullName   = computed(() => this._user()?.fullName ?? '');
 
+  /** Role-specific landing page used by login, the brand link, and the root route. */
+  homePathForRole(role: string = this.userRole()): string {
+    switch (role) {
+      case 'Admin': return '/reports';
+      case 'Cashier': return '/pos';
+      case 'Stockkeeper': return '/inventory';
+      case 'Customer': return '/products';
+      default: return this.isLoggedIn() ? '/products' : '/login';
+    }
+  }
+
   constructor(private http: HttpClient, private router: Router) {}
 
   // ─── Đăng nhập ───────────────────────────────────────────────
@@ -37,7 +49,23 @@ export class AuthService {
 
   // ─── Đăng ký ─────────────────────────────────────────────────
   register(payload: RegisterRequest): Observable<ApiResponse<UserInfo>> {
-    return this.http.post<ApiResponse<UserInfo>>(`${this.baseUrl}/register`, payload);
+    const username = payload.username?.trim() || payload.email.trim().split('@')[0];
+    return this.http.post<ApiResponse<UserInfo>>(`${this.baseUrl}/register`, { ...payload, username });
+  }
+
+  me(): Observable<ApiResponse<UserInfo>> {
+    return this.http.get<ApiResponse<UserInfo>>(`${this.baseUrl}/me`);
+  }
+
+  refreshToken(): Observable<ApiResponse<AuthResponse>> {
+    // AuthService does not currently expose a refresh-token endpoint.
+    return throwError(() => new Error('AuthService does not provide a refresh-token endpoint.'));
+  }
+
+  handleAuthError(error: HttpErrorResponse): void {
+    if (error.status === 401 || error.status === 403) {
+      this.logout();
+    }
   }
 
   // ─── Đăng xuất ───────────────────────────────────────────────
@@ -55,7 +83,12 @@ export class AuthService {
 
   // ─── Helpers ─────────────────────────────────────────────────
   private saveSession(user: AuthResponse): void {
-    localStorage.setItem(TOKEN_KEY, user.token);
+    const token = user.accessToken || user.token;
+    if (!token) {
+      throw new Error('Login response did not include a token.');
+    }
+    localStorage.setItem(TOKEN_KEY, token);
+    user = { ...user, token };
     localStorage.setItem(USER_KEY, JSON.stringify(user));
     this._user.set(user);
   }

@@ -3,14 +3,17 @@ export interface LoginRequest {
   password: string;
 }
 export interface RegisterRequest {
-  username: string;
+  username?: string;
   password: string;
   fullName: string;
   email: string;
   phoneNumber: string;
 }
 export interface AuthResponse {
-  token: string;
+  /** AuthService currently serializes this property as `token`. */
+  token?: string;
+  /** Alias accepted by clients that expose JWT as `accessToken`. */
+  accessToken?: string;
   userId: string;
   username: string;
   fullName: string;

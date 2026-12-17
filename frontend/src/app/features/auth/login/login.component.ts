@@ -4,6 +4,7 @@ import { RouterModule, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
 import { LoginRequest } from '../../../core/models/auth.model';
+import { environment } from '../../../../environments/environment';
 @Component({
   selector: 'app-login',
   standalone: true,
@@ -12,6 +13,13 @@ import { LoginRequest } from '../../../core/models/auth.model';
   styleUrls: ['./login.component.scss'],
 })
 export class LoginComponent {
+  readonly isDev = !environment.production;
+  readonly demoAccounts = [
+    { role: 'Admin', label: 'Quản trị viên', email: 'admin@gmail.com' },
+    { role: 'Cashier', label: 'Thu ngân', email: 'cashier@gmail.com' },
+    { role: 'Stockkeeper', label: 'Nhân viên kho', email: 'stock@gmail.com' },
+    { role: 'Customer', label: 'Khách hàng', email: 'customer@gmail.com' },
+  ];
   form: LoginRequest = { email: '', password: '' };
   isLoading = signal(false);
   errorMsg = signal('');
@@ -31,10 +39,7 @@ export class LoginComponent {
       next: (r) => {
         this.isLoading.set(false);
         if (r.success) {
-          const role = r.data?.role;
-          if (role === 'Admin' || role === 'Stockkeeper') this.router.navigate(['/inventory']);
-          else if (role === 'Cashier') this.router.navigate(['/pos']);
-          else this.router.navigate(['/products']);
+          this.router.navigateByUrl(this.auth.homePathForRole(r.data?.role));
         } else this.errorMsg.set(r.message || 'Đăng nhập thất bại.');
       },
       error: (e) => {
@@ -48,5 +53,13 @@ export class LoginComponent {
   }
   togglePwd(): void {
     this.showPwd.update((v) => !v);
+  }
+
+  // Đăng nhập nhanh bằng các tài khoản seed của AuthService.
+  quickLogin(email: string): void {
+    if (!this.isDev) return;
+    this.form.email = email;
+    this.form.password = '123456';
+    this.onSubmit();
   }
 }

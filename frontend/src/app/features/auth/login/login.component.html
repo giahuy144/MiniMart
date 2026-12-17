@@ -15,7 +15,7 @@
           id="email"
           type="email"
           class="form-input"
-          placeholder="ban@email.com"
+          placeholder="Email"
           [(ngModel)]="form.email"
           name="email"
           required
@@ -44,6 +44,31 @@
       <p class="footer">
         Chưa có tài khoản? <a routerLink="/register">Tạo tài khoản khách hàng</a>
       </p>
+      @if (isDev) {
+        <div class="quick-login">
+          <p class="quick-login-title">Đăng nhập nhanh theo vai trò (Môi trường Dev)</p>
+          <div class="quick-login-grid">
+            @for (acc of demoAccounts; track acc.role) {
+              <button
+                type="button"
+                class="quick-login-btn"
+                [disabled]="isLoading()"
+                (click)="quickLogin(acc.email)"
+              >
+                <strong>{{ acc.label }}</strong>
+                <small>{{ acc.email }}</small>
+              </button>
+            }
+          </div>
+        </div>
+        <details class="demo-accounts">
+          <summary>Thông tin tài khoản demo</summary>
+          @for (acc of demoAccounts; track acc.role) {
+            <div><span>{{ acc.label }}</span><code>{{ acc.email }}</code></div>
+          }
+          <p>Mật khẩu tài khoản seed: <code>123456</code>.</p>
+        </details>
+      }
     </form>
   </div>
 </section>
