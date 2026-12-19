@@ -27,6 +27,14 @@ public static class SwaggerExtensions
                 BearerFormat = "JWT"
             });
 
+            c.AddSecurityDefinition("InternalKey", new OpenApiSecurityScheme
+            {
+                Description = "Khóa nội bộ cho giao tiếp service-to-service. Header: X-Internal-Key",
+                Name = "X-Internal-Key",
+                In = ParameterLocation.Header,
+                Type = SecuritySchemeType.ApiKey
+            });
+
             c.AddSecurityRequirement(new OpenApiSecurityRequirement
             {
                 {
@@ -36,6 +44,17 @@ public static class SwaggerExtensions
                         {
                             Type = ReferenceType.SecurityScheme,
                             Id = "Bearer"
+                        }
+                    },
+                    Array.Empty<string>()
+                },
+                {
+                    new OpenApiSecurityScheme
+                    {
+                        Reference = new OpenApiReference
+                        {
+                            Type = ReferenceType.SecurityScheme,
+                            Id = "InternalKey"
                         }
                     },
                     Array.Empty<string>()

@@ -62,3 +62,14 @@ public class RollbackUsageRequestDto
     [Required]
     public string OrderId { get; set; } = string.Empty;
 }
+
+public class PromotionUsageStatDto
+{
+    public int PromotionId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public int UsageCount { get; set; }
+    public int RefundedCount { get; set; }
+    public decimal TotalDiscount { get; set; }
+    public int OrderCount { get; set; }
+}
