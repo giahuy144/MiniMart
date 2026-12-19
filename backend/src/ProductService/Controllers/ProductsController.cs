@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MiniMart.Shared.Constants;
 using MiniMart.Shared.Responses;
+using MiniMart.Shared.Security;
 using ProductService.Data;
 using ProductService.DTOs;
 using ProductService.Models;
@@ -76,7 +78,62 @@ public class ProductsController : ControllerBase
         return Ok(PagedResponse<ProductDto>.Create(items, total, page, pageSize));
     }
 
-    [HttpGet("{id}")]
+    // Lấy danh sách sản phẩm theo tập IDs cho ReportService (tối đa 200 id)
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("by-ids")]
+    public async Task<ActionResult<ApiResponse<List<ProductDto>>>> GetProductsByIds([FromQuery] string? ids)
+    {
+        if (string.IsNullOrWhiteSpace(ids))
+        {
+            return Ok(ApiResponse<List<ProductDto>>.Ok(new List<ProductDto>()));
+        }
+
+        var parsedIds = new List<int>();
+        foreach (var part in ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!int.TryParse(part, out var id) || id <= 0)
+            {
+                return BadRequest(ApiResponse<List<ProductDto>>.Fail($"Mã sản phẩm '{part}' không hợp lệ."));
+            }
+            parsedIds.Add(id);
+        }
+
+        var distinctIds = parsedIds.Distinct().ToList();
+        if (distinctIds.Count > 200)
+        {
+            return BadRequest(ApiResponse<List<ProductDto>>.Fail("Chỉ hỗ trợ tối đa 200 mã sản phẩm mỗi lần truy vấn."));
+        }
+
+        var items = await _context.Products
+            .AsNoTracking()
+            .Include(p => p.Category)
+            .Include(p => p.Supplier)
+            .Where(p => distinctIds.Contains(p.Id))
+            .Select(p => new ProductDto
+            {
+                Id = p.Id,
+                Barcode = p.Barcode,
+                Sku = p.Sku,
+                Name = p.Name,
+                Description = p.Description,
+                Unit = p.Unit,
+                CostPrice = p.CostPrice,
+                SellingPrice = p.SellingPrice,
+                ImageUrl = p.ImageUrl,
+                CategoryId = p.CategoryId,
+                CategoryName = p.Category != null ? p.Category.Name : string.Empty,
+                SupplierId = p.SupplierId,
+                SupplierName = p.Supplier != null ? p.Supplier.Name : null,
+                Status = p.Status,
+                CreatedAt = p.CreatedAt,
+                UpdatedAt = p.UpdatedAt
+            })
+            .ToListAsync();
+
+        return Ok(ApiResponse<List<ProductDto>>.Ok(items));
+    }
+
+    [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<ProductDto>>> GetProductById(int id)
     {
         var product = await _context.Products

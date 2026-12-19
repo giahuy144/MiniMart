@@ -5,13 +5,14 @@ public class Customer
     public int Id { get; set; }
     public Guid? UserId { get; set; }
     public string FullName { get; set; } = string.Empty;
-    public string PhoneNumber { get; set; } = string.Empty;
+    public string? PhoneNumber { get; set; }
     public string Email { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public int Points { get; set; } = 0;
     public decimal TotalSpent { get; set; } = 0;
     public string Tier { get; set; } = "Thường"; // Thường, Bạc, Vàng, Kim Cương
     public bool IsActive { get; set; } = true;
+    public int Version { get; set; } = 1; // Concurrency token tương thích MySQL/Pomelo
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<PointHistory> PointHistories { get; set; } = new List<PointHistory>();
