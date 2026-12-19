@@ -9,12 +9,14 @@ namespace OrderService.Services;
 
 public interface IOrderOrchestrationService
 {
-    Task<ApiResponse<OrderDto>> ProcessOrderCheckoutAsync(CreateOrderRequestDto request, string username);
-    Task<ApiResponse<bool>> CancelOrderAsync(Guid orderId, string reason);
+    Task<ApiResponse<OrderDto>> ProcessOrderCheckoutAsync(CreateOrderRequestDto request, string username, CancellationToken cancellationToken = default);
+    Task<ApiResponse<bool>> CancelOrderAsync(Guid orderId, string reason, CancellationToken cancellationToken = default);
 }
 
 public class OrderOrchestrationService : IOrderOrchestrationService
 {
+    private const string HttpClientName = "MiniMartServices";
+
     private readonly OrderDbContext _context;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _config;
@@ -37,39 +39,57 @@ public class OrderOrchestrationService : IOrderOrchestrationService
     private string PromotionServiceUrl => _config["Services:PromotionServiceUrl"] ?? "http://localhost:5004";
     private string CustomerServiceUrl => _config["Services:CustomerServiceUrl"] ?? "http://localhost:5006";
 
-    public async Task<ApiResponse<OrderDto>> ProcessOrderCheckoutAsync(CreateOrderRequestDto request, string username)
+    public async Task<ApiResponse<OrderDto>> ProcessOrderCheckoutAsync(
+        CreateOrderRequestDto request,
+        string username,
+        CancellationToken cancellationToken = default)
     {
-        var client = _httpClientFactory.CreateClient();
-        var orderNumber = $"ORD-{DateTime.UtcNow:yyyyMMddHHmmss}";
+        if (request.Items is null || request.Items.Count == 0)
+        {
+            return ApiResponse<OrderDto>.Fail("Đơn hàng phải có ít nhất 1 sản phẩm.");
+        }
+
+        var normalizedPaymentMethod = NormalizePaymentMethod(request.PaymentMethod);
+        if (normalizedPaymentMethod is null)
+        {
+            return ApiResponse<OrderDto>.Fail("Phương thức thanh toán không hợp lệ (chỉ hỗ trợ Cash, Banking, Card).");
+        }
+
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        var utcNow = DateTime.UtcNow;
+        var orderNumber = $"ORD-{utcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
 
         var order = new Order
         {
             Id = Guid.NewGuid(),
             OrderNumber = orderNumber,
             CustomerId = request.CustomerId,
-            CustomerName = request.CustomerName ?? "Khách vãng lai",
-            CustomerPhone = request.CustomerPhone ?? string.Empty,
-            CreatedBy = username,
+            CustomerName = string.IsNullOrWhiteSpace(request.CustomerName) ? "Khách vãng lai" : request.CustomerName.Trim(),
+            CustomerPhone = request.CustomerPhone?.Trim() ?? string.Empty,
+            CreatedBy = string.IsNullOrWhiteSpace(username) ? "Thu Ngân" : username,
             Status = "Pending",
             PaymentStatus = "Unpaid",
             PromotionCode = request.PromotionCode?.Trim() ?? string.Empty,
-            Notes = request.Notes,
-            CreatedAt = DateTime.UtcNow
+            Notes = request.Notes ?? string.Empty,
+            CreatedAt = utcNow
         };
 
-        // BƯỚC 1: Gọi Product Service để lấy thông tin snapshot và giá bán
+        // BƯỚC 1: Gọi Product Service để lấy snapshot thông tin và giá bán
         decimal subTotal = 0;
         foreach (var item in request.Items)
         {
             try
             {
-                var prodRes = await client.GetFromJsonAsync<ApiResponse<ProductTempDto>>($"{ProductServiceUrl}/api/products/{item.ProductId}");
-                if (prodRes == null || !prodRes.Success || prodRes.Data == null)
+                var prodRes = await client.GetFromJsonAsync<ApiResponse<ProductTempDto>>(
+                    $"{ProductServiceUrl}/api/products/{item.ProductId}",
+                    cancellationToken);
+
+                if (prodRes is null || !prodRes.Success || prodRes.Data is null)
                 {
                     return ApiResponse<OrderDto>.Fail($"Không thể tìm thấy thông tin sản phẩm #{item.ProductId} từ Product Service.");
                 }
 
-                if (prodRes.Data.Status != "Active")
+                if (!string.Equals(prodRes.Data.Status, "Active", StringComparison.OrdinalIgnoreCase))
                 {
                     return ApiResponse<OrderDto>.Fail($"Sản phẩm '{prodRes.Data.Name}' đã ngừng kinh doanh.");
                 }
@@ -89,15 +109,15 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Lỗi khi gọi ProductService");
+                _logger.LogError(ex, "Lỗi khi gọi ProductService cho ProductId={ProductId}", item.ProductId);
                 return ApiResponse<OrderDto>.Fail("Không thể kết nối đến Product Service để xác thực sản phẩm.");
             }
         }
 
         order.SubTotal = subTotal;
-        decimal discountAmount = 0;
 
         // BƯỚC 2: Gọi Promotion Service để tính giảm giá (nếu có mã)
+        decimal discountAmount = 0;
         if (!string.IsNullOrWhiteSpace(order.PromotionCode))
         {
             try
@@ -109,19 +129,23 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                     CustomerId = request.CustomerId?.ToString()
                 };
 
-                var promoRes = await client.PostAsJsonAsync($"{PromotionServiceUrl}/api/promotions/calculate", promoReq);
+                var promoRes = await client.PostAsJsonAsync(
+                    $"{PromotionServiceUrl}/api/promotions/calculate",
+                    promoReq,
+                    cancellationToken);
+
                 if (promoRes.IsSuccessStatusCode)
                 {
-                    var promoData = await promoRes.Content.ReadFromJsonAsync<ApiResponse<PromoCalculateResultTempDto>>();
-                    if (promoData != null && promoData.Success && promoData.Data != null && promoData.Data.IsValid)
+                    var promoData = await promoRes.Content.ReadFromJsonAsync<ApiResponse<PromoCalculateResultTempDto>>(cancellationToken);
+                    if (promoData is { Success: true, Data: { IsValid: true } })
                     {
-                        discountAmount = promoData.Data.DiscountAmount;
+                        discountAmount = Math.Clamp(promoData.Data.DiscountAmount, 0, subTotal);
                     }
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Không thể kết nối Promotion Service, tiếp tục với 0 giảm giá");
+                _logger.LogWarning(ex, "Không thể kết nối Promotion Service cho mã {PromoCode}, tiếp tục với 0 giảm giá", order.PromotionCode);
             }
         }
 
@@ -133,29 +157,40 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         {
             OrderId = order.OrderNumber,
             Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
-            PerformedBy = username
+            PerformedBy = order.CreatedBy
         };
 
         bool inventoryDeducted = false;
         try
         {
-            var invRes = await client.PostAsJsonAsync($"{InventoryServiceUrl}/api/inventory/deduct", deductReq);
+            var invRes = await client.PostAsJsonAsync(
+                $"{InventoryServiceUrl}/api/inventory/deduct",
+                deductReq,
+                cancellationToken);
+
             if (!invRes.IsSuccessStatusCode)
             {
-                var invError = await invRes.Content.ReadFromJsonAsync<ApiResponse<bool>>();
-                order.Status = "Failed";
-                _context.Orders.Add(order);
-                await _context.SaveChangesAsync();
-                return ApiResponse<OrderDto>.Fail(invError?.Message ?? "Không đủ hàng trong kho để tạo đơn.");
+                string? invMessage = null;
+                try
+                {
+                    var invError = await invRes.Content.ReadFromJsonAsync<ApiResponse<bool>>(cancellationToken);
+                    invMessage = invError?.Message;
+                }
+                catch
+                {
+                    // Bỏ qua nếu body lỗi không đúng chuẩn ApiResponse
+                }
+
+                await TryPersistFailedOrderAsync(order, "Không đủ hàng trong kho để tạo đơn.");
+                return ApiResponse<OrderDto>.Fail(invMessage ?? "Không đủ hàng trong kho để tạo đơn.");
             }
+
             inventoryDeducted = true;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi kết nối Inventory Service khi trừ kho");
-            order.Status = "Failed";
-            _context.Orders.Add(order);
-            await _context.SaveChangesAsync();
+            _logger.LogError(ex, "Lỗi kết nối Inventory Service khi trừ kho cho đơn {OrderNumber}", order.OrderNumber);
+            await TryPersistFailedOrderAsync(order, "Lỗi kết nối Inventory Service khi trừ kho.");
             return ApiResponse<OrderDto>.Fail("Lỗi kết nối đến Inventory Service khi kiểm tra tồn kho.");
         }
 
@@ -168,43 +203,55 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             order.Payments.Add(new Payment
             {
                 OrderId = order.Id,
-                PaymentMethod = request.PaymentMethod,
+                PaymentMethod = normalizedPaymentMethod,
                 Amount = order.TotalAmount,
-                TransactionReference = $"TXN-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                TransactionReference = $"TXN-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
                 Status = "Success",
                 PaymentTime = DateTime.UtcNow
             });
 
             _context.Orders.Add(order);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
-            // Ghi nhận lượt sử dụng khuyến mãi (nếu có áp dụng)
+            // Ghi nhận lượt sử dụng khuyến mãi (có await, không nuốt lỗi im lặng)
             if (!string.IsNullOrWhiteSpace(order.PromotionCode) && discountAmount > 0)
             {
-                _ = client.PostAsJsonAsync($"{PromotionServiceUrl}/api/promotions/record-usage", new
-                {
-                    PromoCode = order.PromotionCode,
-                    OrderId = order.OrderNumber,
-                    CustomerId = request.CustomerId?.ToString(),
-                    DiscountAmount = discountAmount
-                });
+                await TryPostCompensationAsync(
+                    client,
+                    $"{PromotionServiceUrl}/api/promotions/record-usage",
+                    new
+                    {
+                        PromoCode = order.PromotionCode,
+                        OrderId = order.OrderNumber,
+                        CustomerId = request.CustomerId?.ToString(),
+                        DiscountAmount = discountAmount
+                    },
+                    "ghi nhận lượt khuyến mãi",
+                    order.OrderNumber);
             }
 
-            // Gọi Customer Service cộng điểm tích lũy
-            if (request.CustomerId.HasValue && request.CustomerId.Value > 0)
+            // Cộng điểm tích lũy khách hàng (có await)
+            if (request.CustomerId is > 0)
             {
-                _ = client.PostAsJsonAsync($"{CustomerServiceUrl}/api/customers/{request.CustomerId.Value}/points/add", new
-                {
-                    OrderId = order.OrderNumber,
-                    OrderTotal = order.TotalAmount
-                });
+                await TryPostCompensationAsync(
+                    client,
+                    $"{CustomerServiceUrl}/api/customers/{request.CustomerId.Value}/points/add",
+                    new
+                    {
+                        OrderId = order.OrderNumber,
+                        OrderTotal = order.TotalAmount
+                    },
+                    "cộng điểm tích lũy",
+                    order.OrderNumber);
             }
+
+            return ApiResponse<OrderDto>.Ok(MapToDto(order), "Tạo đơn hàng và thanh toán thành công!");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi xảy ra trong quá trình hoàn tất đơn hàng, tiến hành Rollback Kho");
+            _logger.LogError(ex, "Lỗi khi hoàn tất đơn hàng {OrderNumber}, bắt đầu Rollback Kho", order.OrderNumber);
 
-            // BƯỚC 5: ROLLBACK nếu có lỗi sau khi trừ kho
+            bool rollbackOk = false;
             if (inventoryDeducted)
             {
                 var rollbackReq = new
@@ -213,22 +260,35 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                     Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
                     Reason = "Lỗi hệ thống khi lưu hóa đơn"
                 };
-                _ = client.PostAsJsonAsync($"{InventoryServiceUrl}/api/inventory/rollback", rollbackReq);
+
+                rollbackOk = await TryPostCompensationAsync(
+                    client,
+                    $"{InventoryServiceUrl}/api/inventory/rollback",
+                    rollbackReq,
+                    "rollback tồn kho sau lỗi lưu đơn",
+                    order.OrderNumber);
             }
 
-            order.Status = "Failed";
-            await _context.SaveChangesAsync();
-            return ApiResponse<OrderDto>.Fail("Đã xảy ra lỗi trong quá trình xử lý đơn hàng. Tồn kho đã được hoàn tác an toàn.");
-        }
+            await TryPersistFailedOrderAsync(order, "Lỗi hệ thống khi hoàn tất đơn hàng.");
 
-        var resultDto = MapToDto(order);
-        return ApiResponse<OrderDto>.Ok(resultDto, "Tạo đơn hàng và thanh toán thành công!");
+            var message = rollbackOk
+                ? "Đã xảy ra lỗi trong quá trình xử lý đơn hàng. Tồn kho đã được hoàn tác an toàn."
+                : "Đã xảy ra lỗi trong quá trình xử lý đơn hàng. Hoàn tác tồn kho chưa xác nhận thành công, cần kiểm tra thủ công.";
+
+            return ApiResponse<OrderDto>.Fail(message);
+        }
     }
 
-    public async Task<ApiResponse<bool>> CancelOrderAsync(Guid orderId, string reason)
+    public async Task<ApiResponse<bool>> CancelOrderAsync(
+        Guid orderId,
+        string reason,
+        CancellationToken cancellationToken = default)
     {
-        var order = await _context.Orders.Include(o => o.Details).FirstOrDefaultAsync(o => o.Id == orderId);
-        if (order == null)
+        var order = await _context.Orders
+            .Include(o => o.Details)
+            .FirstOrDefaultAsync(o => o.Id == orderId, cancellationToken);
+
+        if (order is null)
         {
             return ApiResponse<bool>.Fail("Không tìm thấy đơn hàng.");
         }
@@ -238,42 +298,147 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             return ApiResponse<bool>.Fail("Đơn hàng này đã được hủy trước đó.");
         }
 
-        var client = _httpClientFactory.CreateClient();
+        var normalizedReason = string.IsNullOrWhiteSpace(reason) ? "Hủy đơn hàng" : reason.Trim();
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        var warnings = new List<string>();
 
-        // 1. Hoàn lại kho
-        var rollbackReq = new
+        // 1. Hoàn lại kho (chỉ hoàn nếu đơn từng trừ kho)
+        if (order.Status is "Confirmed" or "Completed" or "Pending")
         {
-            OrderId = order.OrderNumber,
-            Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
-            Reason = reason
-        };
-        _ = client.PostAsJsonAsync($"{InventoryServiceUrl}/api/inventory/rollback", rollbackReq);
+            var rollbackReq = new
+            {
+                OrderId = order.OrderNumber,
+                Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
+                Reason = normalizedReason
+            };
+
+            var invOk = await TryPostCompensationAsync(
+                client,
+                $"{InventoryServiceUrl}/api/inventory/rollback",
+                rollbackReq,
+                "hoàn kho khi hủy đơn",
+                order.OrderNumber);
+
+            if (!invOk) warnings.Add("hoàn kho");
+        }
 
         // 2. Hoàn lại lượt khuyến mãi
-        if (!string.IsNullOrWhiteSpace(order.PromotionCode))
+        if (!string.IsNullOrWhiteSpace(order.PromotionCode) && order.DiscountAmount > 0)
         {
-            _ = client.PostAsJsonAsync($"{PromotionServiceUrl}/api/promotions/rollback-usage", new
-            {
-                PromoCode = order.PromotionCode,
-                OrderId = order.OrderNumber
-            });
+            var promoOk = await TryPostCompensationAsync(
+                client,
+                $"{PromotionServiceUrl}/api/promotions/rollback-usage",
+                new
+                {
+                    PromoCode = order.PromotionCode,
+                    OrderId = order.OrderNumber
+                },
+                "hoàn khuyến mãi khi hủy đơn",
+                order.OrderNumber);
+
+            if (!promoOk) warnings.Add("hoàn khuyến mãi");
         }
 
         // 3. Hoàn lại điểm tích lũy của khách hàng
-        if (order.CustomerId.HasValue)
+        if (order.CustomerId is > 0 && order.PaymentStatus == "Paid")
         {
-            _ = client.PostAsJsonAsync($"{CustomerServiceUrl}/api/customers/{order.CustomerId.Value}/points/rollback", new
-            {
-                OrderId = order.OrderNumber,
-                Reason = reason
-            });
+            var pointOk = await TryPostCompensationAsync(
+                client,
+                $"{CustomerServiceUrl}/api/customers/{order.CustomerId.Value}/points/rollback",
+                new
+                {
+                    OrderId = order.OrderNumber,
+                    Reason = normalizedReason
+                },
+                "hoàn điểm tích lũy khi hủy đơn",
+                order.OrderNumber);
+
+            if (!pointOk) warnings.Add("hoàn điểm");
         }
 
         order.Status = "Cancelled";
-        order.Notes += $" | Đã hủy đơn: {reason}";
-        await _context.SaveChangesAsync();
+        order.Notes = string.IsNullOrWhiteSpace(order.Notes)
+            ? $"Đã hủy đơn: {normalizedReason}"
+            : $"{order.Notes} | Đã hủy đơn: {normalizedReason}";
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        if (warnings.Count > 0)
+        {
+            return ApiResponse<bool>.Ok(
+                true,
+                $"Đã hủy đơn hàng, nhưng cần kiểm tra thủ công bước: {string.Join(", ", warnings)}.");
+        }
 
         return ApiResponse<bool>.Ok(true, "Hủy đơn hàng và hoàn trả tài nguyên thành công.");
+    }
+
+    private async Task TryPersistFailedOrderAsync(Order order, string reason)
+    {
+        try
+        {
+            order.Status = "Failed";
+            order.PaymentStatus = "Failed";
+            order.Notes = string.IsNullOrWhiteSpace(order.Notes)
+                ? $"Thất bại: {reason}"
+                : $"{order.Notes} | Thất bại: {reason}";
+
+            var entry = _context.Entry(order);
+            if (entry.State == EntityState.Detached)
+            {
+                _context.Orders.Add(order);
+            }
+
+            await _context.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không thể lưu trạng thái Failed cho đơn {OrderNumber}", order.OrderNumber);
+        }
+    }
+
+    private async Task<bool> TryPostCompensationAsync<T>(
+        HttpClient client,
+        string url,
+        T payload,
+        string actionName,
+        string orderNumber)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var res = await client.PostAsJsonAsync(url, payload, cts.Token);
+            if (!res.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "Bước {ActionName} cho đơn {OrderNumber} trả HTTP {StatusCode} từ {Url}",
+                    actionName,
+                    orderNumber,
+                    (int)res.StatusCode,
+                    url);
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Lỗi khi thực hiện {ActionName} cho đơn {OrderNumber} tới {Url}", actionName, orderNumber, url);
+            return false;
+        }
+    }
+
+    private static string? NormalizePaymentMethod(string? method)
+    {
+        if (string.IsNullOrWhiteSpace(method)) return "Cash";
+
+        return method.Trim().ToLowerInvariant() switch
+        {
+            "cash" => "Cash",
+            "banking" => "Banking",
+            "card" => "Card",
+            _ => null
+        };
     }
 
     private static OrderDto MapToDto(Order o) => new()

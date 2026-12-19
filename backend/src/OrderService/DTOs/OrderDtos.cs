@@ -17,7 +17,10 @@ public class CreateOrderRequestDto
     public string? CustomerName { get; set; }
     public string? CustomerPhone { get; set; }
     public string? PromotionCode { get; set; }
-    public string PaymentMethod { get; set; } = "Cash"; // Cash, Banking, Card
+
+    [RegularExpression("^(Cash|Banking|Card)$", ErrorMessage = "Phương thức thanh toán chỉ hỗ trợ Cash, Banking hoặc Card.")]
+    public string PaymentMethod { get; set; } = "Cash";
+
     public string Notes { get; set; } = string.Empty;
 
     [Required]
@@ -68,5 +71,6 @@ public class PaymentDto
 
 public class CancelOrderRequestDto
 {
+    [Required(ErrorMessage = "Vui lòng nhập lý do hủy đơn.")]
     public string Reason { get; set; } = "Khách hàng yêu cầu hủy đơn";
 }

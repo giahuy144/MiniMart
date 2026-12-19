@@ -8,7 +8,10 @@ using OrderService.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
-builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("MiniMartServices", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
 builder.Services.AddCustomSwagger("MiniMart Order & Sales Service");
 
 var databaseProvider = builder.Configuration["Database:Provider"] ?? "MySql";
