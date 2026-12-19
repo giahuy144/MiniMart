@@ -1,7 +1,12 @@
+using System.Globalization;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MiniMart.Shared.Constants;
+using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Responses;
+using MiniMart.Shared.Security;
 using OrderService.Data;
 using OrderService.DTOs;
 using OrderService.Services;
@@ -14,25 +19,62 @@ public class OrdersController : ControllerBase
 {
     private readonly OrderDbContext _context;
     private readonly IOrderOrchestrationService _orchestrationService;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IConfiguration _config;
 
-    public OrdersController(OrderDbContext context, IOrderOrchestrationService orchestrationService)
+    public OrdersController(
+        OrderDbContext context,
+        IOrderOrchestrationService orchestrationService,
+        IHttpClientFactory httpClientFactory,
+        IConfiguration config)
     {
         _context = context;
         _orchestrationService = orchestrationService;
+        _httpClientFactory = httpClientFactory;
+        _config = config;
     }
 
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier, RoleConstants.Customer)]
     [HttpGet]
     public async Task<ActionResult<PagedResponse<OrderDto>>> GetOrders(
         [FromQuery] string? status,
         [FromQuery] string? search,
         [FromQuery] int? customerId,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
+        if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
+        {
+            return BadRequest(ApiResponse<object>.Fail(dateError!));
+        }
+
+        // Nếu người dùng là Customer, chỉ cho phép xem đơn hàng của chính mình
+        if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
+        {
+            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync();
+            if (!resolvedCustomerId.HasValue)
+            {
+                return Ok(PagedResponse<OrderDto>.Create(new List<OrderDto>(), 0, page, pageSize));
+            }
+            customerId = resolvedCustomerId.Value;
+        }
+
         var query = _context.Orders
             .Include(o => o.Details)
             .Include(o => o.Payments)
             .AsQueryable();
+
+        if (fromUtc.HasValue)
+        {
+            query = query.Where(o => o.CreatedAt >= fromUtc.Value);
+        }
+
+        if (toExclusiveUtc.HasValue)
+        {
+            query = query.Where(o => o.CreatedAt < toExclusiveUtc.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -96,6 +138,7 @@ public class OrdersController : ControllerBase
         return Ok(PagedResponse<OrderDto>.Create(items, total, page, pageSize));
     }
 
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier, RoleConstants.Customer)]
     [HttpGet("{id}")]
     public async Task<ActionResult<ApiResponse<OrderDto>>> GetOrderById(Guid id)
     {
@@ -107,6 +150,16 @@ public class OrdersController : ControllerBase
         if (o == null)
         {
             return NotFound(ApiResponse<OrderDto>.Fail("Không tìm thấy đơn hàng."));
+        }
+
+        // Nếu người dùng là Customer, kiểm tra quyền sở hữu đơn hàng
+        if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
+        {
+            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync();
+            if (!resolvedCustomerId.HasValue || o.CustomerId != resolvedCustomerId.Value)
+            {
+                return StatusCode(403, ApiResponse<OrderDto>.Fail("Bạn không có quyền xem đơn hàng này."));
+            }
         }
 
         var dto = new OrderDto
@@ -173,5 +226,175 @@ public class OrdersController : ControllerBase
         }
 
         return Ok(result);
+    }
+
+    // Thống kê doanh thu theo kỳ cho ReportService (chỉ tính đơn Confirmed/Completed và Paid)
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("stats/revenue")]
+    public async Task<ActionResult<ApiResponse<List<RevenueStatDto>>>> GetRevenueStats(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] string groupBy = "day")
+    {
+        if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
+        {
+            return BadRequest(ApiResponse<List<RevenueStatDto>>.Fail(dateError!));
+        }
+
+        var mode = groupBy.Trim().ToLowerInvariant();
+        if (mode is not ("day" or "week" or "month" or "year"))
+        {
+            return BadRequest(ApiResponse<List<RevenueStatDto>>.Fail("Tham số groupBy chỉ hỗ trợ: day, week, month, year."));
+        }
+
+        var validOrders = await BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc)
+            .Select(o => new { o.CreatedAt, o.SubTotal, o.DiscountAmount, o.TotalAmount })
+            .ToListAsync();
+
+        var grouped = validOrders
+            .GroupBy(o => FormatPeriod(o.CreatedAt, mode))
+            .OrderBy(g => g.Key)
+            .Select(g => new RevenueStatDto
+            {
+                Period = g.Key,
+                OrderCount = g.Count(),
+                GrossAmount = g.Sum(x => x.SubTotal),
+                DiscountAmount = g.Sum(x => x.DiscountAmount),
+                Revenue = g.Sum(x => x.TotalAmount)
+            })
+            .ToList();
+
+        return Ok(ApiResponse<List<RevenueStatDto>>.Ok(grouped));
+    }
+
+    // Thống kê sản phẩm bán chạy cho ReportService
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("stats/best-selling")]
+    public async Task<ActionResult<ApiResponse<List<BestSellingStatDto>>>> GetBestSellingStats(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] int top = 20)
+    {
+        if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
+        {
+            return BadRequest(ApiResponse<List<BestSellingStatDto>>.Fail(dateError!));
+        }
+
+        var limit = Math.Clamp(top, 1, 200);
+        var validOrderIds = BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc).Select(o => o.Id);
+
+        var items = await _context.OrderDetails
+            .AsNoTracking()
+            .Where(d => validOrderIds.Contains(d.OrderId))
+            .GroupBy(d => d.ProductId)
+            .Select(g => new BestSellingStatDto
+            {
+                ProductId = g.Key,
+                ProductName = g.Select(x => x.ProductName).FirstOrDefault() ?? string.Empty,
+                QuantitySold = g.Sum(x => x.Quantity),
+                Revenue = g.Sum(x => x.UnitPrice * x.Quantity),
+                CostAmount = null // OrderDetails chưa lưu giá vốn tại thời điểm bán
+            })
+            .OrderByDescending(x => x.QuantitySold)
+            .ThenByDescending(x => x.Revenue)
+            .Take(limit)
+            .ToListAsync();
+
+        return Ok(ApiResponse<List<BestSellingStatDto>>.Ok(items));
+    }
+
+    // Thống kê tần suất & chi tiêu theo khách hàng cho ReportService
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("stats/customers")]
+    public async Task<ActionResult<ApiResponse<CustomerOrderStatsResponseDto>>> GetCustomerStats(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
+    {
+        if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
+        {
+            return BadRequest(ApiResponse<CustomerOrderStatsResponseDto>.Fail(dateError!));
+        }
+
+        var validOrders = BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc);
+        var walkInCount = await validOrders.CountAsync(o => !o.CustomerId.HasValue || o.CustomerId.Value <= 0);
+
+        var customers = await validOrders
+            .Where(o => o.CustomerId.HasValue && o.CustomerId.Value > 0)
+            .GroupBy(o => o.CustomerId!.Value)
+            .Select(g => new CustomerOrderStatItemDto
+            {
+                CustomerId = g.Key,
+                OrderCount = g.Count(),
+                TotalPaid = g.Sum(x => x.TotalAmount)
+            })
+            .OrderByDescending(x => x.TotalPaid)
+            .ToListAsync();
+
+        return Ok(ApiResponse<CustomerOrderStatsResponseDto>.Ok(new CustomerOrderStatsResponseDto
+        {
+            WalkInOrderCount = walkInCount,
+            Customers = customers
+        }));
+    }
+
+    private IQueryable<Models.Order> BuildValidPaidOrdersQuery(DateTime? fromUtc, DateTime? toExclusiveUtc)
+    {
+        var query = _context.Orders
+            .AsNoTracking()
+            .Where(o => (o.Status == "Confirmed" || o.Status == "Completed") && o.PaymentStatus == "Paid");
+
+        if (fromUtc.HasValue)
+        {
+            query = query.Where(o => o.CreatedAt >= fromUtc.Value);
+        }
+
+        if (toExclusiveUtc.HasValue)
+        {
+            query = query.Where(o => o.CreatedAt < toExclusiveUtc.Value);
+        }
+
+        return query;
+    }
+
+    private static string FormatPeriod(DateTime utcDate, string mode) => mode switch
+    {
+        "day" => utcDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        "week" => $"{ISOWeek.GetYear(utcDate)}-W{ISOWeek.GetWeekOfYear(utcDate):D2}",
+        "month" => utcDate.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+        "year" => utcDate.ToString("yyyy", CultureInfo.InvariantCulture),
+        _ => utcDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+    };
+
+    private async Task<int?> ResolveCurrentCustomerIdAsync()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdValue, out var userId))
+        {
+            return null;
+        }
+
+        try
+        {
+            var customerServiceUrl = _config["Services:CustomerServiceUrl"] ?? "http://localhost:5006";
+            var client = _httpClientFactory.CreateClient();
+            var internalKey = _config["InternalApi:Key"];
+            if (!string.IsNullOrWhiteSpace(internalKey))
+            {
+                client.DefaultRequestHeaders.Add(InternalOrRolesAttribute.HeaderName, internalKey);
+            }
+
+            var res = await client.GetFromJsonAsync<ApiResponse<CustomerLookupTempDto>>(
+                $"{customerServiceUrl}/api/customers/by-user/{userId}");
+            return res is { Success: true, Data: not null } ? res.Data.Id : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed class CustomerLookupTempDto
+    {
+        public int Id { get; set; }
     }
 }

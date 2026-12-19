@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MiniMart.Shared.Constants;
+using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Responses;
+using MiniMart.Shared.Security;
 using PromotionService.Data;
 using PromotionService.DTOs;
 using PromotionService.Models;
@@ -174,5 +177,52 @@ public class PromotionsController : ControllerBase
         }
 
         return Ok(ApiResponse<bool>.Ok(true, "Hoàn lại lượt khuyến mãi thành công."));
+    }
+
+    // Thống kê lượt dùng và tổng tiền giảm theo từng chương trình khuyến mãi cho ReportService
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("usages/stats")]
+    public async Task<ActionResult<ApiResponse<List<PromotionUsageStatDto>>>> GetUsageStats(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
+    {
+        if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
+        {
+            return BadRequest(ApiResponse<List<PromotionUsageStatDto>>.Fail(dateError!));
+        }
+
+        var usagesQuery = _context.PromotionUsages.AsNoTracking().AsQueryable();
+        if (fromUtc.HasValue)
+        {
+            usagesQuery = usagesQuery.Where(u => u.UsedAt >= fromUtc.Value);
+        }
+
+        if (toExclusiveUtc.HasValue)
+        {
+            usagesQuery = usagesQuery.Where(u => u.UsedAt < toExclusiveUtc.Value);
+        }
+
+        var usages = await usagesQuery.ToListAsync();
+        var promotions = await _context.Promotions.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
+
+        var stats = promotions.Select(p =>
+        {
+            var promoUsages = usages.Where(u => u.PromotionId == p.Id).ToList();
+            var used = promoUsages.Where(u => u.Status == "Used").ToList();
+            var reverted = promoUsages.Where(u => u.Status == "Reverted").ToList();
+
+            return new PromotionUsageStatDto
+            {
+                PromotionId = p.Id,
+                Code = p.Code,
+                Name = p.Name,
+                UsageCount = used.Count,
+                RefundedCount = reverted.Count,
+                TotalDiscount = used.Sum(u => u.DiscountAmount),
+                OrderCount = used.Select(u => u.OrderId).Distinct().Count()
+            };
+        }).ToList();
+
+        return Ok(ApiResponse<List<PromotionUsageStatDto>>.Ok(stats));
     }
 }

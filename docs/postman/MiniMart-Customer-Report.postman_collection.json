@@ -1,0 +1,276 @@
+{
+  "info": {
+    "name": "MiniMart - Customer & Report Services",
+    "_postman_id": "a7f2b510-1234-4a5b-9c8d-001122334455",
+    "description": "Bộ collection kiểm thử CustomerService (5006) và ReportService (5007) qua API Gateway (5000) hoặc trực tiếp.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Status code is 2xx', function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+          "if ((pm.response.headers.get('Content-Type') || '').includes('application/json')) {",
+          "  var json = pm.response.json();",
+          "  pm.test('ApiResponse success is true', function () { pm.expect(json.success).to.eql(true); });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "CustomerService",
+      "item": [
+        {
+          "name": "GET /api/customers (Admin/Cashier)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers?page=1&pageSize=20"
+          }
+        },
+        {
+          "name": "GET /api/customers/me (Customer)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/me"
+          }
+        },
+        {
+          "name": "PUT /api/customers/me (Customer)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nguyễn Văn Khách\",\n  \"phoneNumber\": \"0900000004\",\n  \"email\": \"customer@gmail.com\",\n  \"address\": \"Quy Nhơn\"\n}"
+            },
+            "url": "{{gatewayUrl}}/api/customers/me"
+          }
+        },
+        {
+          "name": "GET /api/customers/me/points/history (Customer)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/me/points/history?page=1&pageSize=20"
+          }
+        },
+        {
+          "name": "GET /api/customers/me/orders (Customer)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/me/orders?page=1&pageSize=20"
+          }
+        },
+        {
+          "name": "GET /api/customers/{id} (Admin/Cashier/Internal)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/1"
+          }
+        },
+        {
+          "name": "GET /api/customers/by-phone/{phone} (Admin/Cashier)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/by-phone/0900000004"
+          }
+        },
+        {
+          "name": "GET /api/customers/by-user/{userId} (Admin/Cashier/Internal)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/by-user/44444444-4444-4444-4444-444444444444"
+          }
+        },
+        {
+          "name": "POST /api/customers (Admin/Cashier)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{cashierToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Khách Mới\",\n  \"phoneNumber\": \"0912345678\",\n  \"email\": \"moi@minimart.vn\",\n  \"address\": \"Quy Nhơn\"\n}"
+            },
+            "url": "{{gatewayUrl}}/api/customers"
+          }
+        },
+        {
+          "name": "PUT /api/customers/{id} (Admin/Cashier)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{cashierToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nguyễn Văn Khách (Cập nhật)\",\n  \"phoneNumber\": \"0900000004\",\n  \"email\": \"customer@gmail.com\",\n  \"address\": \"TP. Quy Nhơn\"\n}"
+            },
+            "url": "{{gatewayUrl}}/api/customers/1"
+          }
+        },
+        {
+          "name": "PATCH /api/customers/{id}/status (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"isActive\": true\n}" },
+            "url": "{{gatewayUrl}}/api/customers/2/status"
+          }
+        },
+        {
+          "name": "POST /api/customers/{id}/points/add (InternalKey hoặc Admin/Cashier)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Internal-Key", "value": "{{internalKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"orderId\": \"ORD-PM-001\",\n  \"orderTotal\": 200000\n}" },
+            "url": "{{customerUrl}}/api/customers/1/points/add"
+          }
+        },
+        {
+          "name": "POST /api/customers/{id}/points/redeem (InternalKey hoặc Admin/Cashier)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Internal-Key", "value": "{{internalKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"orderId\": \"ORD-PM-002\",\n  \"points\": 10,\n  \"orderTotal\": 50000\n}" },
+            "url": "{{customerUrl}}/api/customers/1/points/redeem"
+          }
+        },
+        {
+          "name": "POST /api/customers/{id}/points/rollback (InternalKey hoặc Admin/Cashier)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Internal-Key", "value": "{{internalKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"orderId\": \"ORD-PM-002\",\n  \"reason\": \"Hủy đơn kiểm thử\"\n}" },
+            "url": "{{customerUrl}}/api/customers/1/points/rollback"
+          }
+        },
+        {
+          "name": "GET /api/customers/{id}/points/history (Admin/Cashier)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/1/points/history?page=1&pageSize=20"
+          }
+        },
+        {
+          "name": "GET /api/customers/{id}/orders (Admin/Cashier)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/1/orders?page=1&pageSize=20"
+          }
+        },
+        {
+          "name": "GET /api/customers/stats/tiers (Admin/Internal)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/customers/stats/tiers"
+          }
+        },
+        {
+          "name": "POST /api/customers/lookup (Admin/Internal)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"customerIds\": [1, 2]\n}" },
+            "url": "{{gatewayUrl}}/api/customers/lookup"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ReportService",
+      "item": [
+        {
+          "name": "GET /api/reports/revenue (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/revenue?groupBy=day"
+          }
+        },
+        {
+          "name": "GET /api/reports/best-selling (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/best-selling?top=20"
+          }
+        },
+        {
+          "name": "GET /api/reports/inventory (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/inventory?page=1&pageSize=20"
+          }
+        },
+        {
+          "name": "GET /api/reports/promotions (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/promotions"
+          }
+        },
+        {
+          "name": "GET /api/reports/customers (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/customers"
+          }
+        },
+        {
+          "name": "GET /api/reports/export/excel (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/export/excel?type=revenue&groupBy=day"
+          }
+        },
+        {
+          "name": "GET /api/reports/histories (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{gatewayUrl}}/api/reports/histories?page=1&pageSize=20"
+          }
+        }
+      ]
+    }
+  ]
+}

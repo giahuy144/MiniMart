@@ -3,7 +3,10 @@ using InventoryService.DTOs;
 using InventoryService.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MiniMart.Shared.Constants;
+using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Responses;
+using MiniMart.Shared.Security;
 
 namespace InventoryService.Controllers;
 
@@ -272,5 +275,104 @@ public class InventoryController : ControllerBase
 
         var list = await query.OrderByDescending(t => t.CreatedDate).Take(100).ToListAsync();
         return Ok(ApiResponse<List<StockTransaction>>.Ok(list));
+    }
+
+    // Route mới phân trang cho ReportService (giữ nguyên endpoint transactions cũ)
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("reports/transactions")]
+    public async Task<ActionResult<PagedResponse<StockTransaction>>> GetTransactionsReport(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] string? transactionType = null,
+        [FromQuery] int? productId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
+        {
+            return BadRequest(ApiResponse<object>.Fail(dateError!));
+        }
+
+        var normalizedPage = Math.Max(1, page);
+        var normalizedPageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = _context.StockTransactions.AsNoTracking().AsQueryable();
+
+        if (fromUtc.HasValue)
+        {
+            query = query.Where(t => t.CreatedDate >= fromUtc.Value);
+        }
+
+        if (toExclusiveUtc.HasValue)
+        {
+            query = query.Where(t => t.CreatedDate < toExclusiveUtc.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(transactionType))
+        {
+            var type = transactionType.Trim().ToLower();
+            query = query.Where(t => t.TransactionType.ToLower() == type);
+        }
+
+        if (productId.HasValue && productId.Value > 0)
+        {
+            query = query.Where(t => t.ProductId == productId.Value);
+        }
+
+        var total = await query.CountAsync();
+        var items = await query
+            .OrderByDescending(t => t.CreatedDate)
+            .ThenByDescending(t => t.Id)
+            .Skip((normalizedPage - 1) * normalizedPageSize)
+            .Take(normalizedPageSize)
+            .ToListAsync();
+
+        return Ok(PagedResponse<StockTransaction>.Create(items, total, normalizedPage, normalizedPageSize));
+    }
+
+    // Route mới phân trang cho ReportService (giữ nguyên endpoint stock cũ)
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("reports/stock")]
+    public async Task<ActionResult<PagedResponse<StockDto>>> GetStockReport(
+        [FromQuery] bool? lowStockOnly = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var normalizedPage = Math.Max(1, page);
+        var normalizedPageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = _context.Stocks.AsNoTracking().AsQueryable();
+
+        if (lowStockOnly == true)
+        {
+            query = query.Where(s => s.Quantity <= s.MinStockLevel);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToLower();
+            query = query.Where(x => x.ProductName.ToLower().Contains(s) || x.Barcode.Contains(s));
+        }
+
+        var total = await query.CountAsync();
+        var items = await query
+            .OrderBy(s => s.Quantity)
+            .Skip((normalizedPage - 1) * normalizedPageSize)
+            .Take(normalizedPageSize)
+            .Select(s => new StockDto
+            {
+                Id = s.Id,
+                ProductId = s.ProductId,
+                ProductName = s.ProductName,
+                Barcode = s.Barcode,
+                Quantity = s.Quantity,
+                MinStockLevel = s.MinStockLevel,
+                IsLowStock = s.Quantity <= s.MinStockLevel,
+                LastUpdated = s.LastUpdated
+            })
+            .ToListAsync();
+
+        return Ok(PagedResponse<StockDto>.Create(items, total, normalizedPage, normalizedPageSize));
     }
 }

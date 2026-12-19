@@ -21,6 +21,8 @@ public class CreateOrderRequestDto
     [RegularExpression("^(Cash|Banking|Card)$", ErrorMessage = "Phương thức thanh toán chỉ hỗ trợ Cash, Banking hoặc Card.")]
     public string PaymentMethod { get; set; } = "Cash";
 
+    public int? RedeemPoints { get; set; }
+    public string PaymentMethod { get; set; } = "Cash"; // Cash, Banking, Card
     public string Notes { get; set; } = string.Empty;
 
     [Required]
@@ -73,4 +75,36 @@ public class CancelOrderRequestDto
 {
     [Required(ErrorMessage = "Vui lòng nhập lý do hủy đơn.")]
     public string Reason { get; set; } = "Khách hàng yêu cầu hủy đơn";
+}
+}
+
+public class RevenueStatDto
+{
+    public string Period { get; set; } = string.Empty;
+    public int OrderCount { get; set; }
+    public decimal GrossAmount { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public decimal Revenue { get; set; }
+}
+
+public class BestSellingStatDto
+{
+    public int ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public int QuantitySold { get; set; }
+    public decimal Revenue { get; set; }
+    public decimal? CostAmount { get; set; }
+}
+
+public class CustomerOrderStatItemDto
+{
+    public int CustomerId { get; set; }
+    public int OrderCount { get; set; }
+    public decimal TotalPaid { get; set; }
+}
+
+public class CustomerOrderStatsResponseDto
+{
+    public int WalkInOrderCount { get; set; }
+    public List<CustomerOrderStatItemDto> Customers { get; set; } = new();
 }
