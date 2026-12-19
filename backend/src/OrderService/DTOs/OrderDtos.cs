@@ -22,7 +22,6 @@ public class CreateOrderRequestDto
     public string PaymentMethod { get; set; } = "Cash";
 
     public int? RedeemPoints { get; set; }
-    public string PaymentMethod { get; set; } = "Cash"; // Cash, Banking, Card
     public string Notes { get; set; } = string.Empty;
 
     [Required]
@@ -75,7 +74,6 @@ public class CancelOrderRequestDto
 {
     [Required(ErrorMessage = "Vui lòng nhập lý do hủy đơn.")]
     public string Reason { get; set; } = "Khách hàng yêu cầu hủy đơn";
-}
 }
 
 public class RevenueStatDto
