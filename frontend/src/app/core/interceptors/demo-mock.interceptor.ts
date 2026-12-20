@@ -22,6 +22,17 @@ const DEFAULT_DEMO_USERS: DemoUserRecord[] = [
     password: 'demo',
   },
   {
+    id: 'demo-promotion-admin-1',
+    username: 'promotion-admin',
+    fullName: 'Quan ly khuyen mai MiniMart',
+    email: 'promo@gmail.com',
+    phoneNumber: '0901000005',
+    role: 'PromotionManager',
+    isActive: true,
+    createdAt: '2026-01-01T00:00:00Z',
+    password: 'demo',
+  },
+  {
     id: 'demo-cashier-1',
     username: 'cashier',
     fullName: 'Thu ngân MiniMart',
