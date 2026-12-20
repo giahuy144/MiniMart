@@ -11,6 +11,15 @@ builder.Services.AddCustomSwagger("MiniMart Product Service");
 
 var databaseProvider = builder.Configuration["Database:Provider"] ?? "MySql";
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend", policy =>
+    {
+        policy.WithOrigins("http://localhost:4200")
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
 builder.Services.AddDbContext<ProductDbContext>(options =>
 {
     if (databaseProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
