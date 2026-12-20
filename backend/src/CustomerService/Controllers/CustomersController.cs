@@ -159,7 +159,8 @@ public class CustomersController : ControllerBase
         return ToActionResult(result);
     }
 
-    [Authorize(Roles = $"{RoleConstants.Admin},{RoleConstants.Cashier}")]
+    // Cho phép AuthService gọi nội bộ bằng X-Internal-Key khi đăng ký Customer mới
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier)]
     [HttpPost]
     public async Task<ActionResult<ApiResponse<CustomerDto>>> CreateCustomer([FromBody] CreateCustomerDto dto, CancellationToken ct)
     {

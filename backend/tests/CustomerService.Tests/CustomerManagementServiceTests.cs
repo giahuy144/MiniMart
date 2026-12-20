@@ -187,10 +187,10 @@ public class CustomerManagementServiceTests
     }
 
     [Fact]
-    public async Task GetOrCreateMeAsync_ShouldAutoCreateProfile_WhenNotExists()
+    public async Task GetOrCreateMeAsync_ShouldReturn400WithoutCreating_WhenNotExists()
     {
-        // Arrange
-        await using var context = CreateInMemoryDbContext(nameof(GetOrCreateMeAsync_ShouldAutoCreateProfile_WhenNotExists));
+        // Arrange: không được tạo hồ sơ mới với PhoneNumber null/rỗng
+        await using var context = CreateInMemoryDbContext(nameof(GetOrCreateMeAsync_ShouldReturn400WithoutCreating_WhenNotExists));
         var service = new CustomerManagementService(new CustomerRepository(context));
         var userId = Guid.NewGuid();
 
@@ -198,12 +198,10 @@ public class CustomerManagementServiceTests
         var result = await service.GetOrCreateMeAsync(userId, "Khách Mới", "new@minimart.vn");
 
         // Assert
-        Assert.Equal(200, result.StatusCode);
-        Assert.True(result.Body.Success);
-        Assert.NotNull(result.Body.Data);
-        Assert.Equal(userId, result.Body.Data.UserId);
-        Assert.Null(result.Body.Data.PhoneNumber);
-        Assert.Equal("Thường", result.Body.Data.Tier);
+        Assert.Equal(400, result.StatusCode);
+        Assert.False(result.Body.Success);
+        Assert.Contains("số điện thoại", result.Body.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(context.Customers.ToList());
     }
 
     [Fact]
@@ -321,28 +319,24 @@ public class CustomerManagementServiceTests
     }
 
     [Fact]
-    public async Task GetOrCreateMeAsync_ShouldRecover_WhenConcurrentInsertThrowsDbUpdateException()
+    public async Task GetOrCreateMeAsync_ShouldNotWriteDb_WhenProfileMissing()
     {
-        // Arrange: lần 1 trả null, SaveChanges ném DbUpdateException do trùng UserId, lần 2 trả hồ sơ đã tạo
+        // Arrange: khi chưa có hồ sơ thì không gọi AddCustomerAsync hay SaveChangesAsync
         var userId = Guid.NewGuid();
-        var existing = new Customer { Id = 10, UserId = userId, FullName = "Khách Song Song", IsActive = true };
-
         var mockRepo = new Mock<ICustomerRepository>();
-        mockRepo.SetupSequence(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Customer?)null)
-            .ReturnsAsync(existing);
-        mockRepo.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateException("Duplicate UserId"));
+        mockRepo.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Customer?)null);
 
         var service = new CustomerManagementService(mockRepo.Object);
 
         // Act
-        var result = await service.GetOrCreateMeAsync(userId, "Khách Song Song", "ss@minimart.vn");
+        var result = await service.GetOrCreateMeAsync(userId, "Khách Cũ", "old@minimart.vn");
 
         // Assert
-        Assert.Equal(200, result.StatusCode);
-        Assert.Equal(10, result.Body.Data!.Id);
-        mockRepo.Verify(r => r.ClearTracker(), Times.Once);
+        Assert.Equal(400, result.StatusCode);
+        Assert.False(result.Body.Success);
+        mockRepo.Verify(r => r.AddCustomerAsync(It.IsAny<Customer>(), It.IsAny<CancellationToken>()), Times.Never);
+        mockRepo.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

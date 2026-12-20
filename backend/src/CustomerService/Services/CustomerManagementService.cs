@@ -101,41 +101,9 @@ public class CustomerManagementService : ICustomerManagementService
             return BuildMeResult(customer);
         }
 
-        // Tự động khởi tạo hồ sơ khách hàng từ JWT claims khi đăng nhập lần đầu
-        var newCustomer = new Customer
-        {
-            UserId = userId,
-            FullName = string.IsNullOrWhiteSpace(fullNameFromClaim) ? "Khách hàng" : fullNameFromClaim.Trim(),
-            PhoneNumber = null,
-            Email = emailFromClaim?.Trim() ?? string.Empty,
-            Address = string.Empty,
-            Points = 0,
-            TotalSpent = 0,
-            Tier = "Thường",
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        try
-        {
-            await _repository.AddCustomerAsync(newCustomer, ct);
-            await _repository.SaveChangesAsync(ct);
-
-            return new ServiceResult<CustomerDto>(
-                ApiResponse<CustomerDto>.Ok(MapToDto(newCustomer), "Khởi tạo hồ sơ khách hàng thành công."));
-        }
-        catch (DbUpdateException)
-        {
-            // Xử lý race condition khi 2 request /me cùng lúc đụng unique index UserId
-            _repository.ClearTracker();
-            var existing = await _repository.GetByUserIdAsync(userId, ct);
-            if (existing != null)
-            {
-                return BuildMeResult(existing);
-            }
-
-            throw;
-        }
+        // Không tự tạo hồ sơ khi thiếu số điện thoại (tránh lỗi NOT NULL trên DB cũ và sai quy tắc nghiệp vụ)
+        return new ServiceResult<CustomerDto>(
+            ApiResponse<CustomerDto>.Fail("Hồ sơ khách hàng chưa có số điện thoại, vui lòng bổ sung."), 400);
     }
 
     public async Task<ServiceResult<CustomerDto>> UpdateMeAsync(Guid userId, UpdateCustomerDto dto, CancellationToken ct = default)
