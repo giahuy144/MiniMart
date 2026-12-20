@@ -160,9 +160,31 @@ public class AuthAccountService : IAuthService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Lỗi gọi CustomerService khi đăng ký user {UserId}", user.Id);
+
+            // Giảm thiểu trường hợp biên: POST đã tạo hồ sơ thành công nhưng AuthService bị timeout
+            if (await CustomerProfileExistsByUserIdAsync(user.Id, cancellationToken))
+            {
+                _logger.LogInformation("Xác nhận hồ sơ Customer cho user {UserId} đã tồn tại sau timeout, giữ nguyên User.", user.Id);
+                return null;
+            }
+
             return ServiceResult<UserDto>.Fail(
                 StatusCodes.Status503ServiceUnavailable,
                 "Không thể kết nối dịch vụ khách hàng để hoàn tất đăng ký. Vui lòng thử lại sau.");
+        }
+    }
+
+    private async Task<bool> CustomerProfileExistsByUserIdAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("CustomerService");
+            using var checkResponse = await client.GetAsync($"api/customers/by-user/{userId}", cancellationToken);
+            return checkResponse.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
         }
     }
 

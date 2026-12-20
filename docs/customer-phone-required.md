@@ -64,3 +64,9 @@
 - **Hạn chế đã biết**:
   - Các tài khoản Customer cũ đã đăng ký trước thay đổi này (như `testcust_162756@example.com`, chưa có hồ sơ ở `CustomerService`): khi gọi `GET /api/customers/me` sẽ nhận **400** `"Hồ sơ khách hàng chưa có số điện thoại, vui lòng bổ sung."` thay vì 500.
   - Chưa thêm màn hình tự bổ sung SĐT riêng cho tài khoản cũ để giữ phạm vi thay đổi nhỏ và không đụng schema; Admin/Cashier có thể tạo hồ sơ khách kèm SĐT qua trang `/customers` nếu cần.
+  - **Trường hợp biên timeout khi tạo hồ sơ**: đã giảm thiểu bằng cách gọi `GET /api/customers/by-user/{userId}` khi `POST /api/customers` gặp ngoại lệ/timeout; nếu hồ sơ đã tồn tại thì giữ nguyên `User` và trả `201`. Rủi ro còn lại nếu **cả hai** lời gọi `POST` và `GET` đều timeout liên tiếp (hồ sơ mồ côi giữ SĐT trong DB Customer, cần Admin xử lý thủ công).
+  - **Rà soát cấu hình (đã xác nhận)**:
+    - `AuthService/appsettings.json` (dòng 22, 25): `Services:CustomerServiceUrl = "http://localhost:5006"`, `InternalApi:Key = ""` (production cấp qua env `InternalApi__Key`).
+    - `AuthService/appsettings.Development.json` (dòng 9, 12): `Services:CustomerServiceUrl = "http://localhost:5006"`, `InternalApi:Key = "minimart-dev-internal-key-2026"` (key dev có sẵn trong repo).
+    - Không có `docker-compose*.yml` trong worktree `MiniMart-merge`.
+    - Tài khoản seed Customer demo `customer@gmail.com` (`44444444-4444-4444-4444-444444444444`) đã có hồ sơ khách khớp (`id = 1`, `phoneNumber = "0900000004"`), `GET /api/customers/me` trả **200 OK**.
