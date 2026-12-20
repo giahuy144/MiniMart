@@ -50,6 +50,20 @@ builder.Services.AddScoped<IAuthService, AuthAccountService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 
+// HttpClient nội bộ gọi CustomerService khi đăng ký tài khoản Customer mới
+builder.Services.AddHttpClient("CustomerService", client =>
+{
+    var customerServiceUrl = builder.Configuration["Services:CustomerServiceUrl"] ?? "http://localhost:5006";
+    client.BaseAddress = new Uri(customerServiceUrl.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+
+    var internalKey = builder.Configuration["InternalApi:Key"];
+    if (!string.IsNullOrWhiteSpace(internalKey))
+    {
+        client.DefaultRequestHeaders.Add(InternalOrRolesAttribute.HeaderName, internalKey);
+    }
+});
+
 // Configure JWT
 builder.Services.AddCustomJwtAuthentication(builder.Configuration);
 builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>

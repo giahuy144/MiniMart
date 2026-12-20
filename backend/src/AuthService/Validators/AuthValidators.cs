@@ -36,8 +36,8 @@ public class RegisterDtoValidator : AbstractValidator<RegisterDto>
             .MaximumLength(150).WithMessage("Họ tên tối đa 150 ký tự.");
 
         RuleFor(x => x.PhoneNumber)
+            .NotEmpty().WithMessage("Số điện thoại không được để trống.")
             .Matches(ValidationRules.PhonePattern)
-            .When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber))
             .WithMessage("Số điện thoại không đúng định dạng (ví dụ: 0901234567 hoặc +84901234567).");
 
         RuleFor(x => x.Password).StrongPassword();
