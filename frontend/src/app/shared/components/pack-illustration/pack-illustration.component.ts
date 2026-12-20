@@ -55,8 +55,8 @@ interface PackVisual {
             <path d="m83 14 5 17h46l-10-17Z" fill="#d7e6ee" />
             <path d="M124 31v96h10V31" fill="#d5e0e6" />
             <circle cx="104" cy="25" r="6" fill="#fff" stroke="#ced9df" />
-            <text x="99" y="79" fill="#387ba7" font-family="Georgia, serif" font-size="22" font-weight="bold" text-anchor="middle">{{ visual().label }}</text>
-            <text x="99" y="92" fill="#387ba7" font-size="8" text-anchor="middle">{{ visual().sub }}</text>
+            <text x="99" y="79" fill="#387ba7" font-family="'Be Vietnam Pro', sans-serif" [attr.font-size]="visual().label.length > 5 ? 11 : 18" font-weight="700" text-anchor="middle">{{ visual().label }}</text>
+            <text x="99" y="92" fill="#387ba7" font-family="'Be Vietnam Pro', sans-serif" font-size="7.5" text-anchor="middle">{{ visual().sub }}</text>
             <path d="M73 112q20-20 51-5v20H73" fill="#68a15f" />
             <path d="M73 119q32-14 51-5v13H73" fill="#367849" />
           }
@@ -75,8 +75,8 @@ interface PackVisual {
             <path d="M89 22h23v18q18 12 18 27v57q0 7-8 7H79q-8 0-8-7V67q0-15 18-27Z" [attr.fill]="'url(#' + gradientId + ')'" />
             <rect x="72" y="64" width="57" height="45" rx="2" fill="#fff9de" />
             <path d="M72 64h57v10H72" fill="#3e8047" />
-            <text x="101" y="89" font-family="Georgia, serif" font-style="italic" font-size="11" font-weight="bold" fill="#3e6f39" text-anchor="middle">{{ visual().label }}</text>
-            <text x="101" y="100" font-size="5" fill="#68572f" text-anchor="middle">{{ visual().sub }}</text>
+            <text x="101" y="89" font-family="'Be Vietnam Pro', sans-serif" [attr.font-size]="visual().label.length > 6 ? 9 : 11" font-weight="700" fill="#3e6f39" text-anchor="middle">{{ visual().label }}</text>
+            <text x="101" y="100" font-family="'Be Vietnam Pro', sans-serif" font-size="5" fill="#68572f" text-anchor="middle">{{ visual().sub }}</text>
           }
           @case ('water') {
             <rect x="89" y="9" width="22" height="13" rx="3" fill="#cf405e" />
@@ -115,8 +115,8 @@ interface PackVisual {
             <path d="m53 34 9-5 12 3 13-3 13 3 13-3 13 3 13-3 8 5-5 42 5 46-10 4-12-3-13 3-13-3-13 3-13-3-11 3Z" [attr.fill]="'url(#' + gradientId + ')'" />
             <path d="M57 39h87M57 117h87" stroke="white" opacity="0.3" stroke-width="3" />
             <ellipse cx="100" cy="78" rx="37" ry="22" fill="#fff4b8" opacity="0.95" />
-            <text x="100" y="80" font-family="Georgia, serif" font-style="italic" font-size="14" font-weight="bold" fill="#234f33" text-anchor="middle">{{ visual().label }}</text>
-            <text x="100" y="93" font-size="5.5" fill="#5c6b61" text-anchor="middle">{{ visual().sub }}</text>
+            <text x="100" y="80" font-family="'Be Vietnam Pro', sans-serif" [attr.font-size]="visual().label.length > 6 ? 11 : 14" font-weight="700" fill="#234f33" text-anchor="middle">{{ visual().label }}</text>
+            <text x="100" y="93" font-family="'Be Vietnam Pro', sans-serif" font-size="5.5" fill="#5c6b61" text-anchor="middle">{{ visual().sub }}</text>
           }
         }
       </svg>
