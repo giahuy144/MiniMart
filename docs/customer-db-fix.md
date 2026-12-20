@@ -1,62 +1,47 @@
-# Hướng dẫn sửa lỗi DB `CustomerService` & huỷ đơn thử (Bước 0a & 0b)
+# Quyết định xử lý lỗi `CustomerService` & hướng dẫn huỷ đơn thử
 
-> **Lưu ý**: Tôi **không** tự chạy bất kỳ lệnh nào thay đổi/xoá database hay huỷ đơn hàng. Bạn tự chạy các bước bên dưới trên máy của mình.
-
----
-
-## 1. Nguyên nhân lỗi `GET /api/customers` trả HTTP 500
-
-Lỗi thực tế khi gọi `GET http://localhost:5000/api/customers`:
-```text
-Unknown column 'c.Version' in 'field list'
-```
-
-- Model `backend/src/CustomerService/Models/Customer.cs` (dòng 15) có thêm thuộc tính:
-  ```csharp
-  public int Version { get; set; } = 1; // Concurrency token tương thích MySQL/Pomelo
-  ```
-- `CustomerDbContext.cs` (dòng 29) cấu hình:
-  ```csharp
-  entity.Property(e => e.Version).IsConcurrencyToken();
-  ```
-- Database `minimart_dev_customer` trên MySQL (`127.0.0.1:3306`, user `root`, password rỗng) được tạo từ trước khi có cột `Version`. Vì `CustomerService` dùng `EnsureCreated()` (không chạy EF migration), bảng `Customers` cũ không được tự thêm cột mới.
+> **Quyết định đã chốt**: **Phương án A – Bỏ `Version` khỏi code `CustomerService`, KHÔNG sửa database `minimart_dev_customer`.**
 
 ---
 
-## 2. Backup trước khi thao tác (BẮT BUỘC)
+## 1. Lý do & các chỗ đã gỡ `Version`
 
-```powershell
-mysqldump -h 127.0.0.1 -P 3306 -u root minimart_dev_customer > minimart_dev_customer_backup.sql
-```
+- DB dev `minimart_dev_customer` được tạo trước commit `d1cf6ac` (`vietyeudoi`, `2026-12-19`), không có cột `Customers.Version`, khiến `GET /api/customers` trả HTTP 500 `Unknown column 'c.Version' in 'field list'`.
+- Theo quyết định giữ nguyên DB hiện có, đã gỡ `Version` khỏi:
+  - `CustomerService/Models/Customer.cs` — xoá thuộc tính `public int Version { get; set; } = 1;`.
+  - `CustomerService/Data/CustomerDbContext.cs` — xoá `entity.Property(e => e.Version).IsConcurrencyToken();`.
+  - `CustomerService/Services/CustomerManagementService.cs` — xoá `Version = 1`, mọi `customer.Version++`, hằng số `MaxConcurrencyRetries`, và vòng retry `DbUpdateConcurrencyException`.
+  - `tests/CustomerService.Tests/CustomerManagementServiceTests.cs` — xoá 2 test `AddPointsAsync_ShouldRetryOnConcurrencyException` và `WritePaths_ShouldAlwaysIncrementVersion`; bổ sung 4 test mới (`25 → 27 tests PASS`).
+- `ICustomerRepository.ClearTracker()` **được giữ lại** vì vẫn cần thiết trong `GetOrCreateMeAsync` (khi bắt `DbUpdateException` unique `UserId`), `ExecuteWithUniqueFallbackAsync` (fallback idempotent cho DB có unique index `PointHistories`), và reload sau `ExecuteUpdateAsync`.
+- **Ghi chú cho đồng đội**: Nếu commit `d1cf6ac` đã nằm trên nhánh chung, DB của đồng đội đã có cột `Version INT NOT NULL DEFAULT 1` vẫn **chạy bình thường** với code mới (EF Core đơn giản không map cột đó nữa).
 
 ---
 
-## 3. Cách sửa
+## 2. Cơ chế bảo vệ đồng thời thay thế
 
-### Cách 1 (Khuyên dùng – giữ nguyên dữ liệu cũ): `ALTER TABLE`
+Thay vì optimistic concurrency bằng `Version`:
+- **Trừ điểm (`redeem`)**: dùng `ExecuteUpdateAsync` nguyên tử có điều kiện `c.Id == customerId && c.Points >= points`; nếu `affected == 0` thì trả HTTP 400 `"không đủ điểm"` (không bao giờ âm điểm).
+- **Cộng điểm (`add`) & hoàn điểm (`rollback`)**: dùng `ExecuteUpdateAsync` nguyên tử cho `Points` và `TotalSpent` trong cùng transaction với việc ghi `PointHistory`. Sau `add`, nạp lại `Customer` và gọi `UpdateTier()` nếu đổi hạng.
+- **Idempotency**: kiểm tra bản ghi `(CustomerId, ReferenceId, TransactionType)` trong cùng transaction trước khi áp dụng (tránh cộng/trừ/hoàn lặp kể cả khi DB cũ chưa có unique index).
 
-```sql
-USE minimart_dev_customer;
+### Các lệch còn lại của DB dev cũ so với model (KHÔNG tự sửa DB)
+1. `Customers.PhoneNumber` có thể đang là `NOT NULL` → `POST /api/customers` không gửi `phoneNumber` bị lỗi ở tầng DB (khi test thực tế không tạo được bản ghi `noPhone`). Đề xuất: luôn gửi SĐT từ form khách hàng hoặc tự `ALTER TABLE Customers MODIFY PhoneNumber VARCHAR(20) NULL;`.
+2. `Customers.UserId` có thể chưa có `UNIQUE INDEX` → rủi ro tạo trùng 2 hồ sơ nếu 2 request `/me` tới cùng lúc.
+3. `PointHistories` có thể chưa có `UNIQUE INDEX (CustomerId, ReferenceId, TransactionType)` → đã được giảm thiểu bằng kiểm tra idempotency trong cùng transaction ở code (cấu hình index trong `CustomerDbContext` vẫn giữ nguyên cho DB mới).
 
-ALTER TABLE `Customers`
-  ADD COLUMN `Version` INT NOT NULL DEFAULT 1;
-```
+---
 
-Kiểm tra lại:
-```sql
-DESCRIBE `Customers`;
-SELECT Id, FullName, PhoneNumber, Tier, Points, Version FROM `Customers`;
-```
+## 3. Kết quả kiểm tra API thật sau khi gỡ `Version`
 
-*(Nếu gặp lỗi thiếu unique index hoặc bảng `PointHistories` cũ khác schema, chuyển sang Cách 2.)*
-
-### Cách 2 (Nếu muốn làm sạch DB dev): Xoá và tạo lại DB
-
-```sql
-DROP DATABASE IF EXISTS `minimart_dev_customer`;
-```
-
-Sau đó khởi động lại `CustomerService` (port `5006`): `EnsureCreated()` sẽ tự tạo bảng đúng model kèm 2 khách hàng seed (`Id = 1`: `Nguyễn Văn Khách` / `0900000004`; `Id = 2`: `Trần Thị Mai` / `0987654321`).
+- `dotnet build backend/MiniMart.sln`: **0 Error, 0 Warning**.
+- `CustomerService.Tests`: **25 → 27/27 PASS**.
+- Test thật qua API Gateway (`http://localhost:5000`, tài khoản Admin):
+  - `GET /api/customers` → **HTTP 200** (`totalItems: 3`).
+  - `GET /api/customers/3` → **HTTP 200** (`points: 20`, `totalSpent: 200000.00`, `isActive: false` — đã dọn khách thử `#3` bằng `PATCH status`).
+  - `GET /api/customers/3/points/history` → **HTTP 200** (`totalItems: 7`).
+  - `GET /api/customers/3/orders` → **HTTP 200** (có đơn `ORD-20261220092159-D79810`, `status: "Cancelled"`).
+  - Luồng `OrderService`: `POST /api/orders` (`customerId: 3`, `redeemPoints: 10`) → **`before=20 → afterOrder=10 → afterCancel=20`** (`orderId=d02c9b7c-22f2-4a4a-bb97-83af2de9fb35`).
+- `POST /api/customers` **không có SĐT**: không tạo được bản ghi trên DB dev cũ (lệch `PhoneNumber NOT NULL` nêu ở mục 2).
 
 ---
 
@@ -66,8 +51,6 @@ Sau đó khởi động lại `CustomerService` (port `5006`): `EnsureCreated()`
 - **`id`**: `cbf2a275-54b3-4003-8418-8a7953de527f`
 - **`orderNumber`**: `ORD-20261220072830-489044`
 - **`items`**: `productId = 1`, `quantity = 1`, `customerId = null` (khách vãng lai)
-
-### Gọi API huỷ bằng token Admin (hoặc Cashier)
 
 ```powershell
 $token = (Invoke-RestMethod -Uri "http://localhost:5000/api/auth/login" `
@@ -81,14 +64,6 @@ Invoke-RestMethod -Uri "http://localhost:5000/api/orders/cbf2a275-54b3-4003-8418
 ```
 
 ### Cách kiểm tra hoàn lại tồn kho / điểm
-1. **Tồn kho `productId = 1`**:
-   ```powershell
-   Invoke-RestMethod -Uri "http://localhost:5000/api/inventory/stock/1" -Headers @{ Authorization = "Bearer $token" }
-   ```
-   Số lượng `quantity` của sản phẩm `#1` phải **tăng lại +1** so với trước khi huỷ.
-2. **Trạng thái đơn**:
-   ```powershell
-   Invoke-RestMethod -Uri "http://localhost:5000/api/orders/cbf2a275-54b3-4003-8418-8a7953de527f" -Headers @{ Authorization = "Bearer $token" }
-   ```
-   Trường `status` phải là `"Cancelled"`, `notes` có ghi chú `"Đã hủy đơn: ..."`.
-3. **Điểm khách**: đơn này `customerId = null` nên không phát sinh điểm; với đơn có khách hàng, kiểm tra `GET /api/customers/{id}/points/history` phải có bản ghi `Rollback` tương ứng.
+1. **Tồn kho `productId = 1`**: `GET /api/inventory/stock/1` → `quantity` tăng lại `+1`.
+2. **Trạng thái đơn**: `GET /api/orders/cbf2a275-54b3-4003-8418-8a7953de527f` → `status: "Cancelled"`.
+3. **Điểm khách**: đơn này `customerId = null` nên không phát sinh điểm; với đơn có khách hàng, kiểm tra `GET /api/customers/{id}/points/history` phải có bản ghi `Rollback` / `RedeemRefund`.

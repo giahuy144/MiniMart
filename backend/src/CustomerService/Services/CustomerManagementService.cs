@@ -13,7 +13,6 @@ namespace CustomerService.Services;
 /// </summary>
 public class CustomerManagementService : ICustomerManagementService
 {
-    private const int MaxConcurrencyRetries = 3;
     private readonly ICustomerRepository _repository;
     private readonly LoyaltySettings _loyalty;
     private readonly IOrderHistoryClient? _orderHistoryClient;
@@ -114,7 +113,6 @@ public class CustomerManagementService : ICustomerManagementService
             TotalSpent = 0,
             Tier = "Thường",
             IsActive = true,
-            Version = 1,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -180,7 +178,6 @@ public class CustomerManagementService : ICustomerManagementService
         }
 
         customer.IsActive = isActive;
-        customer.Version++;
         await _repository.SaveChangesAsync(ct);
 
         var message = customer.IsActive
@@ -216,7 +213,6 @@ public class CustomerManagementService : ICustomerManagementService
             TotalSpent = 0,
             Tier = "Thường",
             IsActive = true,
-            Version = 1,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -241,46 +237,48 @@ public class CustomerManagementService : ICustomerManagementService
                 ApiResponse<CustomerDto>.Fail("Chỉ Admin hoặc hệ thống nội bộ mới được phép chỉ định điểm tùy chỉnh (CustomPoints)."), 403));
         }
 
-        return ExecuteWithRetryAsync(
+        return ExecuteWithUniqueFallbackAsync(
             async () =>
             {
-                var customer = await _repository.GetByIdAsync(id, ct);
-                if (customer == null)
-                {
-                    return new ServiceResult<CustomerDto>(
-                        ApiResponse<CustomerDto>.Fail("Không tìm thấy khách hàng."), 404);
-                }
-
-                // Chống trường hợp rollback đến trước add do gọi bất đồng bộ
-                if (await HasRollbackAsync(id, orderId, ct))
-                {
-                    return new ServiceResult<CustomerDto>(
-                        ApiResponse<CustomerDto>.Fail("Đơn hàng này đã bị hủy/hoàn điểm trước đó, không thể tích điểm."), 409);
-                }
-
-                // Kiểm tra idempotent: mỗi (CustomerId, OrderId, "Earn") chỉ cộng tối đa 1 lần
-                var existing = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Earn", ct);
-                if (existing != null)
-                {
-                    return new ServiceResult<CustomerDto>(
-                        ApiResponse<CustomerDto>.Ok(MapToDto(customer, alreadyProcessed: true), "Đơn hàng này đã được tích điểm trước đó."));
-                }
-
-                int pointsEarned = request.CustomPoints
-                    ?? (int)Math.Floor(request.OrderTotal / _loyalty.EarnVndPerPoint);
+                ServiceResult<CustomerDto>? result = null;
 
                 await _repository.ExecuteInTransactionAsync(async () =>
                 {
-                    customer.Points += pointsEarned;
-                    customer.TotalSpent += request.OrderTotal;
-                    customer.UpdateTier();
-                    customer.Version++;
+                    var customer = await _repository.GetByIdAsync(id, ct);
+                    if (customer == null)
+                    {
+                        result = new ServiceResult<CustomerDto>(
+                            ApiResponse<CustomerDto>.Fail("Không tìm thấy khách hàng."), 404);
+                        return;
+                    }
+
+                    // Chống trường hợp rollback đến trước add do gọi bất đồng bộ
+                    if (await HasRollbackAsync(id, orderId, ct))
+                    {
+                        result = new ServiceResult<CustomerDto>(
+                            ApiResponse<CustomerDto>.Fail("Đơn hàng này đã bị hủy/hoàn điểm trước đó, không thể tích điểm."), 409);
+                        return;
+                    }
+
+                    // Kiểm tra idempotent trong transaction: mỗi (CustomerId, OrderId, "Earn") chỉ cộng tối đa 1 lần
+                    var existing = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Earn", ct);
+                    if (existing != null)
+                    {
+                        result = new ServiceResult<CustomerDto>(
+                            ApiResponse<CustomerDto>.Ok(MapToDto(customer, alreadyProcessed: true), "Đơn hàng này đã được tích điểm trước đó."));
+                        return;
+                    }
+
+                    int pointsEarned = request.CustomPoints
+                        ?? (int)Math.Floor(request.OrderTotal / _loyalty.EarnVndPerPoint);
+
+                    var updated = await _repository.AddPointsAtomicAsync(id, pointsEarned, request.OrderTotal, ct) ?? customer;
 
                     await _repository.AddPointHistoryAsync(new PointHistory
                     {
-                        CustomerId = customer.Id,
+                        CustomerId = updated.Id,
                         PointsChanged = pointsEarned,
-                        PointsBalanceAfter = customer.Points,
+                        PointsBalanceAfter = updated.Points,
                         TransactionType = "Earn",
                         ReferenceId = orderId,
                         Reason = $"Tích điểm đơn hàng #{orderId}",
@@ -288,10 +286,12 @@ public class CustomerManagementService : ICustomerManagementService
                     }, ct);
 
                     await _repository.SaveChangesAsync(ct);
+
+                    result = new ServiceResult<CustomerDto>(
+                        ApiResponse<CustomerDto>.Ok(MapToDto(updated, alreadyProcessed: false), $"Đã tích thêm {pointsEarned} điểm thành công."));
                 }, ct);
 
-                return new ServiceResult<CustomerDto>(
-                    ApiResponse<CustomerDto>.Ok(MapToDto(customer, alreadyProcessed: false), $"Đã tích thêm {pointsEarned} điểm thành công."));
+                return result!;
             },
             async () =>
             {
@@ -312,75 +312,96 @@ public class CustomerManagementService : ICustomerManagementService
     {
         var orderId = request.OrderId.Trim();
 
-        return ExecuteWithRetryAsync(
+        return ExecuteWithUniqueFallbackAsync(
             async () =>
             {
-                var customer = await _repository.GetByIdAsync(id, ct);
-                if (customer == null)
-                {
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Fail("Không tìm thấy khách hàng."), 404);
-                }
-
-                // Chống trường hợp đơn đã bị rollback trước đó
-                if (await HasRollbackAsync(id, orderId, ct))
-                {
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Fail("Đơn hàng này đã bị hủy/hoàn điểm trước đó, không thể đổi điểm."), 409);
-                }
-
-                // Kiểm tra idempotent theo (CustomerId, OrderId, "Redeem")
-                var existing = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Redeem", ct);
-                if (existing != null)
-                {
-                    var redeemed = Math.Abs(existing.PointsChanged);
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Ok(new RedeemPointsResponseDto
-                        {
-                            CustomerId = customer.Id,
-                            OrderId = orderId,
-                            PointsRedeemed = redeemed,
-                            DiscountAmount = redeemed * _loyalty.RedeemVndPerPoint,
-                            RemainingPoints = customer.Points,
-                            AlreadyProcessed = true
-                        }, "Đơn hàng này đã áp dụng đổi điểm trước đó."));
-                }
-
-                if (!customer.IsActive)
-                {
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Fail("Khách hàng đã bị vô hiệu hóa, không thể đổi điểm."), 400);
-                }
-
-                if (request.Points < _loyalty.MinRedeemPoints)
-                {
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Fail($"Số điểm đổi tối thiểu là {_loyalty.MinRedeemPoints} điểm."), 400);
-                }
-
-                if (request.Points > customer.Points)
-                {
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Fail($"Số điểm hiện có ({customer.Points}) không đủ để đổi {request.Points} điểm."), 400);
-                }
-
-                var discountAmount = request.Points * _loyalty.RedeemVndPerPoint;
-                if (discountAmount > request.OrderTotal)
-                {
-                    return new ServiceResult<RedeemPointsResponseDto>(
-                        ApiResponse<RedeemPointsResponseDto>.Fail("Số tiền quy đổi từ điểm không được vượt quá giá trị đơn hàng."), 400);
-                }
+                ServiceResult<RedeemPointsResponseDto>? result = null;
 
                 await _repository.ExecuteInTransactionAsync(async () =>
                 {
-                    customer.Points -= request.Points;
-                    customer.Version++;
+                    var customer = await _repository.GetByIdAsync(id, ct);
+                    if (customer == null)
+                    {
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail("Không tìm thấy khách hàng."), 404);
+                        return;
+                    }
+
+                    // Chống trường hợp đơn đã bị rollback trước đó
+                    if (await HasRollbackAsync(id, orderId, ct))
+                    {
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail("Đơn hàng này đã bị hủy/hoàn điểm trước đó, không thể đổi điểm."), 409);
+                        return;
+                    }
+
+                    // Kiểm tra idempotent trong transaction theo (CustomerId, OrderId, "Redeem")
+                    var existing = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Redeem", ct);
+                    if (existing != null)
+                    {
+                        var redeemed = Math.Abs(existing.PointsChanged);
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Ok(new RedeemPointsResponseDto
+                            {
+                                CustomerId = customer.Id,
+                                OrderId = orderId,
+                                PointsRedeemed = redeemed,
+                                DiscountAmount = redeemed * _loyalty.RedeemVndPerPoint,
+                                RemainingPoints = customer.Points,
+                                AlreadyProcessed = true
+                            }, "Đơn hàng này đã áp dụng đổi điểm trước đó."));
+                        return;
+                    }
+
+                    if (!customer.IsActive)
+                    {
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail("Khách hàng đã bị vô hiệu hóa, không thể đổi điểm."), 400);
+                        return;
+                    }
+
+                    if (request.Points < _loyalty.MinRedeemPoints)
+                    {
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail($"Số điểm đổi tối thiểu là {_loyalty.MinRedeemPoints} điểm."), 400);
+                        return;
+                    }
+
+                    if (request.Points > customer.Points)
+                    {
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail($"Số điểm hiện có ({customer.Points}) không đủ để đổi {request.Points} điểm."), 400);
+                        return;
+                    }
+
+                    var discountAmount = request.Points * _loyalty.RedeemVndPerPoint;
+                    if (discountAmount > request.OrderTotal)
+                    {
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail("Số tiền quy đổi từ điểm không được vượt quá giá trị đơn hàng."), 400);
+                        return;
+                    }
+
+                    // Trừ điểm nguyên tử có điều kiện Points >= request.Points
+                    var deducted = await _repository.TryDeductPointsAtomicAsync(id, request.Points, ct);
+                    if (!deducted)
+                    {
+                        var latest = await _repository.GetByIdAsync(id, ct);
+                        var available = latest?.Points ?? customer.Points;
+                        result = new ServiceResult<RedeemPointsResponseDto>(
+                            ApiResponse<RedeemPointsResponseDto>.Fail($"Số điểm hiện có ({available}) không đủ để đổi {request.Points} điểm."), 400);
+                        return;
+                    }
+
+                    _repository.ClearTracker();
+                    var updated = await _repository.GetByIdAsync(id, ct);
+                    var balanceAfter = updated?.Points ?? Math.Max(0, customer.Points - request.Points);
 
                     await _repository.AddPointHistoryAsync(new PointHistory
                     {
                         CustomerId = customer.Id,
                         PointsChanged = -request.Points,
-                        PointsBalanceAfter = customer.Points,
+                        PointsBalanceAfter = balanceAfter,
                         TransactionType = "Redeem",
                         ReferenceId = orderId,
                         Reason = $"Đổi {request.Points} điểm giảm {discountAmount:N0}đ cho đơn #{orderId}",
@@ -388,18 +409,20 @@ public class CustomerManagementService : ICustomerManagementService
                     }, ct);
 
                     await _repository.SaveChangesAsync(ct);
+
+                    result = new ServiceResult<RedeemPointsResponseDto>(
+                        ApiResponse<RedeemPointsResponseDto>.Ok(new RedeemPointsResponseDto
+                        {
+                            CustomerId = customer.Id,
+                            OrderId = orderId,
+                            PointsRedeemed = request.Points,
+                            DiscountAmount = discountAmount,
+                            RemainingPoints = balanceAfter,
+                            AlreadyProcessed = false
+                        }, "Đổi điểm giảm giá thành công."));
                 }, ct);
 
-                return new ServiceResult<RedeemPointsResponseDto>(
-                    ApiResponse<RedeemPointsResponseDto>.Ok(new RedeemPointsResponseDto
-                    {
-                        CustomerId = customer.Id,
-                        OrderId = orderId,
-                        PointsRedeemed = request.Points,
-                        DiscountAmount = discountAmount,
-                        RemainingPoints = customer.Points,
-                        AlreadyProcessed = false
-                    }, "Đổi điểm giảm giá thành công."));
+                return result!;
             },
             async () =>
             {
@@ -429,31 +452,36 @@ public class CustomerManagementService : ICustomerManagementService
     {
         var orderId = request.OrderId.Trim();
 
-        return ExecuteWithRetryAsync(
+        return ExecuteWithUniqueFallbackAsync(
             async () =>
             {
-                // Cho phép hoàn điểm kể cả khi khách đang IsActive = false (hủy đơn cũ)
-                var customer = await _repository.GetByIdAsync(id, ct);
-                if (customer == null)
-                {
-                    return new ServiceResult<bool>(
-                        ApiResponse<bool>.Fail("Không tìm thấy khách hàng."), 404);
-                }
-
-                var existingRollback = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Rollback", ct);
-                var existingRedeemRefund = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "RedeemRefund", ct);
-                if (existingRollback != null || existingRedeemRefund != null)
-                {
-                    return new ServiceResult<bool>(
-                        ApiResponse<bool>.Ok(true, "Đơn hàng này đã được hoàn điểm trước đó."));
-                }
-
-                var earnHistory = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Earn", ct);
-                var redeemHistory = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Redeem", ct);
+                ServiceResult<bool>? result = null;
 
                 await _repository.ExecuteInTransactionAsync(async () =>
                 {
-                    // Trường hợp đơn chưa có Earn lẫn Redeem: vẫn ghi Rollback với PointsChanged = 0 để đánh dấu đã hủy (idempotent)
+                    // Cho phép hoàn điểm kể cả khi khách đang IsActive = false (hủy đơn cũ)
+                    var customer = await _repository.GetByIdAsync(id, ct);
+                    if (customer == null)
+                    {
+                        result = new ServiceResult<bool>(
+                            ApiResponse<bool>.Fail("Không tìm thấy khách hàng."), 404);
+                        return;
+                    }
+
+                    // Kiểm tra idempotent trong transaction: mỗi đơn chỉ hoàn điểm tối đa 1 lần
+                    var existingRollback = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Rollback", ct);
+                    var existingRedeemRefund = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "RedeemRefund", ct);
+                    if (existingRollback != null || existingRedeemRefund != null)
+                    {
+                        result = new ServiceResult<bool>(
+                            ApiResponse<bool>.Ok(true, "Đơn hàng này đã được hoàn điểm trước đó."));
+                        return;
+                    }
+
+                    var earnHistory = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Earn", ct);
+                    var redeemHistory = await _repository.GetPointHistoryByOrderAndTypeAsync(id, orderId, "Redeem", ct);
+
+                    // Trường hợp đơn chưa có Earn lẫn Redeem: vẫn ghi Rollback = 0 để đánh dấu đã hủy
                     if (earnHistory == null && redeemHistory == null)
                     {
                         await _repository.AddPointHistoryAsync(new PointHistory
@@ -467,64 +495,58 @@ public class CustomerManagementService : ICustomerManagementService
                             CreatedAt = DateTime.UtcNow
                         }, ct);
 
-                        customer.Version++;
                         await _repository.SaveChangesAsync(ct);
+                        result = new ServiceResult<bool>(ApiResponse<bool>.Ok(true, "Hoàn điểm thành công."));
                         return;
                     }
 
-                    bool changed = false;
+                    var actualDeducted = earnHistory != null && earnHistory.PointsChanged > 0
+                        ? Math.Min(customer.Points, earnHistory.PointsChanged)
+                        : 0;
+                    var spentToDeduct = earnHistory != null && earnHistory.PointsChanged > 0
+                        ? (request.OrderTotal ?? (earnHistory.PointsChanged * _loyalty.EarnVndPerPoint))
+                        : 0m;
+                    var pointsToRefund = redeemHistory != null && redeemHistory.PointsChanged < 0
+                        ? Math.Abs(redeemHistory.PointsChanged)
+                        : 0;
 
-                    // 1. Hoàn điểm đã tích (Earn): trừ điểm (kẹp về 0), trừ TotalSpent (kẹp về 0), KHÔNG hạ Tier
+                    var updated = await _repository.RollbackPointsAtomicAsync(
+                        id, actualDeducted, pointsToRefund, spentToDeduct, ct) ?? customer;
+
+                    var balanceAfterEarn = Math.Max(0, customer.Points - actualDeducted);
                     if (earnHistory != null && earnHistory.PointsChanged > 0)
                     {
-                        var actualDeducted = Math.Min(customer.Points, earnHistory.PointsChanged);
-                        customer.Points -= actualDeducted;
-
-                        var spentToDeduct = request.OrderTotal ?? (earnHistory.PointsChanged * _loyalty.EarnVndPerPoint);
-                        customer.TotalSpent = Math.Max(0m, customer.TotalSpent - spentToDeduct);
-
                         await _repository.AddPointHistoryAsync(new PointHistory
                         {
-                            CustomerId = customer.Id,
+                            CustomerId = updated.Id,
                             PointsChanged = -actualDeducted,
-                            PointsBalanceAfter = customer.Points,
+                            PointsBalanceAfter = balanceAfterEarn,
                             TransactionType = "Rollback",
                             ReferenceId = orderId,
                             Reason = $"Hoàn điểm đã tích do hủy đơn #{orderId} ({request.Reason})",
                             CreatedAt = DateTime.UtcNow
                         }, ct);
-
-                        changed = true;
                     }
 
-                    // 2. Hoàn lại điểm đã đổi giảm giá (Redeem) bằng giao dịch RedeemRefund
-                    if (redeemHistory != null && redeemHistory.PointsChanged < 0)
+                    if (pointsToRefund > 0)
                     {
-                        var pointsToRefund = Math.Abs(redeemHistory.PointsChanged);
-                        customer.Points += pointsToRefund;
-
                         await _repository.AddPointHistoryAsync(new PointHistory
                         {
-                            CustomerId = customer.Id,
+                            CustomerId = updated.Id,
                             PointsChanged = pointsToRefund,
-                            PointsBalanceAfter = customer.Points,
+                            PointsBalanceAfter = updated.Points,
                             TransactionType = "RedeemRefund",
                             ReferenceId = orderId,
                             Reason = $"Hoàn lại {pointsToRefund} điểm đã đổi do hủy đơn #{orderId}",
                             CreatedAt = DateTime.UtcNow
                         }, ct);
-
-                        changed = true;
                     }
 
-                    if (changed)
-                    {
-                        customer.Version++;
-                        await _repository.SaveChangesAsync(ct);
-                    }
+                    await _repository.SaveChangesAsync(ct);
+                    result = new ServiceResult<bool>(ApiResponse<bool>.Ok(true, "Hoàn điểm thành công."));
                 }, ct);
 
-                return new ServiceResult<bool>(ApiResponse<bool>.Ok(true, "Hoàn điểm thành công."));
+                return result!;
             },
             async () =>
             {
@@ -732,38 +754,27 @@ public class CustomerManagementService : ICustomerManagementService
         return PagedResponse<PointHistoryDto>.Create(dtos, totalItems, normalizedPage, normalizedPageSize);
     }
 
-    private async Task<ServiceResult<T>> ExecuteWithRetryAsync<T>(
+    private async Task<ServiceResult<T>> ExecuteWithUniqueFallbackAsync<T>(
         Func<Task<ServiceResult<T>>> operation,
         Func<Task<ServiceResult<T>?>> onUniqueConflict,
         CancellationToken ct)
     {
-        for (int attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
+        try
         {
-            try
-            {
-                return await operation();
-            }
-            catch (DbUpdateConcurrencyException) when (attempt < MaxConcurrencyRetries - 1)
-            {
-                // Xung đột phiên bản (Version) do cập nhật đồng thời -> tải lại dữ liệu và thử lại
-                _repository.ClearTracker();
-            }
-            catch (DbUpdateException)
-            {
-                // Xung đột Unique Index trên PointHistories -> trả kết quả idempotent nếu đã tồn tại
-                _repository.ClearTracker();
-                var fallback = await onUniqueConflict();
-                if (fallback != null)
-                {
-                    return fallback;
-                }
-
-                throw;
-            }
+            return await operation();
         }
+        catch (DbUpdateException)
+        {
+            // Xung đột Unique Index trên PointHistories (nếu DB có index) -> trả kết quả idempotent
+            _repository.ClearTracker();
+            var fallback = await onUniqueConflict();
+            if (fallback != null)
+            {
+                return fallback;
+            }
 
-        // Lần thử cuối không bắt DbUpdateConcurrencyException
-        return await operation();
+            throw;
+        }
     }
 
     private static ServiceResult<CustomerDto> BuildMeResult(Customer customer)
@@ -794,7 +805,6 @@ public class CustomerManagementService : ICustomerManagementService
         customer.PhoneNumber = phone;
         customer.Email = dto.Email?.Trim() ?? string.Empty;
         customer.Address = dto.Address?.Trim() ?? string.Empty;
-        customer.Version++;
 
         await _repository.SaveChangesAsync(ct);
 
