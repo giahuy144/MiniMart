@@ -1,426 +1,99 @@
-
-import {
-  Component,
-  HostListener,
-  computed,
-  signal,
-  OnInit
-} from '@angular/core';
-
+import { Component, HostListener, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-
-import {
-  CartService,
-  StoreProduct
-} from '../../../core/services/cart.service';
-
+import { CartService, StoreProduct } from '../../../core/services/cart.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { ProductService } from '../../../core/services/product.service';
-
-interface ProductForm {
-  barcode: string;
-  sku: string;
-  name: string;
-  description: string;
-  unit: string;
-  costPrice: number;
-  sellingPrice: number;
-  imageUrl: string;
-  categoryId: number;
-  supplierId: number | null;
-  status: string;
-}
-
-interface CategoryOption {
-  id: number;
-  name: string;
-}
-
 @Component({
   selector: 'app-product-list',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule],
   templateUrl: './product-list.component.html',
-  styleUrls: ['./product-list.component.scss']
+  styleUrls: ['./product-list.component.scss'],
 })
-export class ProductListComponent implements OnInit {
-
+export class ProductListComponent {
   readonly search = signal('');
   readonly selectedCategory = signal('Tất cả');
   readonly addedProduct = signal('');
-
-  categories: string[] = ['Tất cả'];
-  categoryOptions: CategoryOption[] = [];
-
-  readonly products = signal<StoreProduct[]>([]);
-
+  readonly categories = ['Tất cả', 'Đồ uống', 'Bánh tươi', 'Đồ ăn liền', 'Gia vị', 'Trái cây'];
+  private readonly defaultProducts: StoreProduct[] = [
+    {
+      id: 'milk-1l',
+      name: 'Sữa tươi tiệt trùng Vinamilk 100% 1L',
+      category: 'Đồ uống',
+      price: 36000,
+      unit: 'Hộp 1L',
+      mark: 'SỮA',
+      tone: 'mint',
+      description: 'Sữa tươi tiệt trùng nguyên chất, thơm ngon và tiện lợi cho cả gia đình.',
+    },
+    {
+      id: 'bread',
+      name: 'Bánh mì hoa cúc Harrys Pháp 500g',
+      category: 'Bánh tươi',
+      price: 125000,
+      unit: 'Ổ 500g',
+      mark: 'BÁNH',
+      tone: 'peach',
+      description: 'Bánh mì hoa cúc mềm thơm, thích hợp dùng cho bữa sáng hoặc bữa phụ.',
+    },
+    {
+      id: 'noodle',
+      name: 'Mì Hảo Hảo tôm chua cay',
+      category: 'Đồ ăn liền',
+      price: 118000,
+      unit: 'Thùng 30 gói',
+      mark: 'MÌ',
+      tone: 'rose',
+      description: 'Mì ăn liền Hảo Hảo vị tôm chua cay, đóng thùng tiết kiệm.',
+    },
+    {
+      id: 'cola',
+      name: 'Coca-Cola Không Đường 320ml',
+      category: 'Đồ uống',
+      price: 10500,
+      unit: 'Lon 320ml',
+      mark: 'COLA',
+      tone: 'blue',
+      description: 'Coca-Cola không đường lon 320ml, giải khát mát lạnh.',
+    },
+    {
+      id: 'sauce',
+      name: 'Nước mắm cá cơm truyền thống 500ml',
+      category: 'Gia vị',
+      price: 42000,
+      unit: 'Chai 500ml',
+      mark: 'MẮM',
+      tone: 'sand',
+      description: 'Nước mắm cá cơm truyền thống đậm đà, chai 500ml.',
+    },
+    {
+      id: 'oat',
+      name: 'Sữa yến mạch nguyên chất 1L',
+      category: 'Đồ uống',
+      price: 39000,
+      unit: 'Hộp 1L',
+      mark: 'YẾN MẠCH',
+      tone: 'sage',
+      description: 'Sữa yến mạch nguyên chất, lựa chọn nhẹ nhàng cho mỗi ngày.',
+    },
+    {
+      id: 'fruit-apple', name: 'Táo đỏ nhập khẩu', category: 'Trái cây', price: 68000,
+      unit: 'Kg', mark: 'TÁO', tone: 'rose', description: 'Táo đỏ giòn ngọt, phù hợp ăn tươi hoặc dùng trong món tráng miệng.',
+    },
+    {
+      id: 'fruit-orange', name: 'Cam vàng mọng nước', category: 'Trái cây', price: 42000,
+      unit: 'Kg', mark: 'CAM', tone: 'peach', description: 'Cam tươi vị ngọt dịu, giàu vitamin C.',
+    },
+    {
+      id: 'fruit-grape', name: 'Nho xanh không hạt', category: 'Trái cây', price: 99000,
+      unit: 'Hộp 500g', mark: 'NHO', tone: 'sage', description: 'Nho xanh không hạt, ngọt thanh và dễ dùng.',
+    },
+  ];
+  readonly products = signal<StoreProduct[]>(this.loadProducts());
   readonly selectedProduct = signal<StoreProduct | null>(null);
   readonly detailQty = signal(1);
   readonly showAddForm = signal(false);
-
-  readonly imagePreview = signal('');
-  readonly imagePreviews = signal<string[]>([]);
-  readonly activeImageIndex = signal(0);
-
-  readonly isAdmin = computed(
-    () => this.auth.userRole() === 'Admin'
-  );
-
-  readonly loading = signal(false);
-  readonly saving = signal(false);
-  readonly errorMessage = signal('');
-
-  editingProductId: number | null = null;
-
-  newProduct: ProductForm = this.emptyProduct();
-
-  readonly filteredProducts = computed(() => {
-    const q = this.search().trim().toLocaleLowerCase('vi');
-    const category = this.selectedCategory();
-
-    return this.products().filter(product => {
-      const matchCategory =
-        category === 'Tất cả' || product.category === category;
-
-      const text =
-        `${product.name} ${product.category} ${product.barcode ?? ''} ${product.sku ?? ''}`
-          .toLocaleLowerCase('vi');
-
-      const matchSearch = !q || text.includes(q);
-
-      return matchCategory && matchSearch;
-    });
-  });
-
-  constructor(
-    readonly cart: CartService,
-    readonly auth: AuthService,
-    private readonly productService: ProductService
-  ) {}
-
-  ngOnInit(): void {
-    this.loadCategories();
-    this.loadProductsFromApi();
-  }
-
-  // Đọc dữ liệu API có thể nằm trong ApiResponse hoặc PagedResponse
-  private extractData(response: any): any {
-    if (response == null) return null;
-
-    return response.data ??
-      response.Data ??
-      response;
-  }
-
-  private extractList(response: any): any[] {
-    const data = this.extractData(response);
-
-    if (Array.isArray(data)) {
-      return data;
-    }
-
-    if (Array.isArray(data?.items)) {
-      return data.items;
-    }
-
-    if (Array.isArray(data?.Items)) {
-      return data.Items;
-    }
-
-    if (Array.isArray(data?.data)) {
-      return data.data;
-    }
-
-    if (Array.isArray(data?.Data)) {
-      return data.Data;
-    }
-
-    return [];
-  }
-
-  // Lấy danh mục từ backend
-  loadCategories(): void {
-    this.productService.getCategories().subscribe({
-      next: response => {
-        const categories = this.extractList(response);
-
-        if (categories.length > 0) {
-          this.categoryOptions = categories.map(item => ({
-            id: Number(item.id ?? item.Id),
-            name: item.name ?? item.Name
-          }));
-        }
-
-        this.categories = [
-          'Tất cả',
-          ...this.categoryOptions.map(item => item.name)
-        ];
-      },
-      error: error => {
-        console.error('Lỗi tải danh mục:', error);
-        this.categoryOptions = [];
-        this.categories = ['Tất cả'];
-      }
-    });
-  }
-
-  // Lấy danh sách sản phẩm từ MySQL
-  loadProductsFromApi(): void {
-    this.loading.set(true);
-    this.errorMessage.set('');
-
-    this.productService.getProducts().subscribe({
-      next: response => {
-        const data = this.extractList(response);
-
-        const products: StoreProduct[] = data.map(item => ({
-          id: String(item.id ?? item.Id),
-          barcode: item.barcode ?? item.Barcode,
-          sku: item.sku ?? item.Sku,
-          name: item.name ?? item.Name,
-          category: item.categoryName ?? item.CategoryName ?? 'Chưa phân loại',
-          categoryId: Number(item.categoryId ?? item.CategoryId),
-          supplierId: item.supplierId ?? item.SupplierId ?? null,
-          price: Number(item.sellingPrice ?? item.SellingPrice ?? 0),
-          costPrice: Number(item.costPrice ?? item.CostPrice ?? 0),
-          unit: item.unit ?? item.Unit ?? 'Cái',
-          mark: (item.name ?? item.Name ?? 'SP').slice(0, 12),
-          tone: 'mint',
-          description: item.description ?? item.Description ?? '',
-          imageUrl: item.imageUrl ?? item.ImageUrl ?? '',
-          status: item.status ?? item.Status ?? 'Active'
-        }));
-
-        this.products.set(products);
-        this.loading.set(false);
-      },
-      error: error => {
-        console.error('Lỗi lấy sản phẩm từ API:', error);
-        this.products.set([]);
-        this.errorMessage.set(
-          'Không thể tải sản phẩm. Hãy kiểm tra ProductService và kết nối MySQL.'
-        );
-        this.loading.set(false);
-      }
-    });
-  }
-
-  // Tìm kiếm
-  onSearchChange(value: string): void {
-    this.search.set(value);
-  }
-
-  // Mở chi tiết
-  openProductDetail(product: StoreProduct): void {
-    this.selectedProduct.set(product);
-    this.detailQty.set(1);
-    this.activeImageIndex.set(0);
-  }
-
-  getProductImages(product: StoreProduct): string[] {
-    return product.imageUrl ? [product.imageUrl] : [];
-  }
-
-  onProductImageError(product: StoreProduct, event: Event): void {
-    if (product.imageUrl === '/products/placeholder.svg') return;
-
-    const image = event.target as HTMLImageElement;
-    product.imageUrl = '/products/placeholder.svg';
-    image.src = '/products/placeholder.svg';
-    this.products.update(items => [...items]);
-  }
-
-  changeDetailQty(delta: number): void {
-    this.detailQty.update(qty => Math.max(1, qty + delta));
-  }
-
-  addDetailToCart(product: StoreProduct): void {
-    const quantity = this.detailQty();
-
-    for (let i = 0; i < quantity; i++) {
-      this.addToCart(product);
-    }
-
-    this.selectedProduct.set(null);
-  }
-
-  // Thêm vào giỏ hàng hoặc POS
-  addToCart(product: StoreProduct): void {
-    if (this.auth.userRole() === 'Cashier') {
-      this.cart.addToPos(product);
-    } else {
-      this.cart.add(product);
-    }
-
-    this.addedProduct.set(product.id);
-
-    setTimeout(() => {
-      if (this.addedProduct() === product.id) {
-        this.addedProduct.set('');
-      }
-    }, 1300);
-  }
-
-  // Mở form thêm
-  openAddForm(): void {
-    this.editingProductId = null;
-    this.newProduct = this.emptyProduct();
-
-    this.imagePreview.set('');
-    this.imagePreviews.set([]);
-    this.errorMessage.set('');
-
-    this.showAddForm.set(true);
-  }
-
-  // Mở form sửa
-  openEditForm(product: StoreProduct): void {
-    this.editingProductId = Number(product.id);
-
-    this.newProduct = {
-      barcode: product.barcode ?? '',
-      sku: product.sku ?? '',
-      name: product.name,
-      description: product.description ?? '',
-      unit: product.unit,
-      costPrice: product.costPrice ?? 0,
-      sellingPrice: product.price,
-      imageUrl: product.imageUrl ?? '',
-      categoryId: product.categoryId ?? 0,
-      supplierId: product.supplierId ?? null,
-      status: product.status ?? 'Active'
-    };
-
-    this.imagePreview.set(product.imageUrl ?? '');
-    this.imagePreviews.set(
-      product.imageUrl ? [product.imageUrl] : []
-    );
-
-    this.errorMessage.set('');
-    this.showAddForm.set(true);
-  }
-
-  // Chọn ảnh
-  onImageSelected(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const files = Array.from(input.files ?? [])
-      .filter(file => file.type.startsWith('image/'));
-
-    if (files.length === 0) return;
-
-    const file = files[0];
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      const image = String(reader.result ?? '');
-
-      if (!image) return;
-
-      this.imagePreview.set(image);
-      this.imagePreviews.set([image]);
-
-      this.newProduct.imageUrl = image;
-    };
-
-    reader.readAsDataURL(file);
-    input.value = '';
-  }
-
-  removePreviewImage(index: number): void {
-    this.imagePreviews.update(list =>
-      list.filter((_, i) => i !== index)
-    );
-
-    const firstImage = this.imagePreviews()[0] ?? '';
-
-    this.imagePreview.set(firstImage);
-    this.newProduct.imageUrl = firstImage;
-  }
-
-  // Thêm mới hoặc cập nhật sản phẩm
-  saveProduct(): void {
-    if (this.saving()) return;
-
-    if (
-      !this.newProduct.barcode.trim() ||
-      !this.newProduct.name.trim() ||
-      !this.newProduct.unit.trim() ||
-      this.newProduct.categoryId <= 0 ||
-      this.newProduct.sellingPrice <= 0
-    ) {
-      this.errorMessage.set(
-        'Vui lòng nhập đầy đủ mã Barcode, tên, danh mục, đơn vị và giá bán.'
-      );
-      return;
-    }
-
-    this.saving.set(true);
-    this.errorMessage.set('');
-
-    const body: ProductForm = {
-      ...this.newProduct,
-      barcode: this.newProduct.barcode.trim(),
-      sku: this.newProduct.sku.trim(),
-      name: this.newProduct.name.trim(),
-      description: this.newProduct.description ?? '',
-      unit: this.newProduct.unit.trim(),
-      imageUrl: this.newProduct.imageUrl ?? ''
-    };
-
-    const request = this.editingProductId
-      ? this.productService.updateProduct(this.editingProductId, body)
-      : this.productService.createProduct(body);
-
-    request.subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.showAddForm.set(false);
-        this.editingProductId = null;
-        this.loadProductsFromApi();
-      },
-      error: error => {
-        console.error('Lỗi lưu sản phẩm:', error);
-
-        const message =
-          error.error?.message ??
-          error.error?.Message ??
-          error.error?.errors?.[0] ??
-          'Không thể lưu sản phẩm. Hãy kiểm tra dữ liệu gửi lên backend.';
-
-        this.errorMessage.set(message);
-        this.saving.set(false);
-      }
-    });
-  }
-
-  // Xóa sản phẩm khỏi MySQL
-  deleteProduct(product: StoreProduct): void {
-    const confirmed = window.confirm(
-      `Bạn có chắc muốn xóa sản phẩm "${product.name}" không?`
-    );
-
-    if (!confirmed) return;
-
-    this.productService.deleteProduct(Number(product.id)).subscribe({
-      next: () => {
-        this.loadProductsFromApi();
-
-        if (this.selectedProduct()?.id === product.id) {
-          this.selectedProduct.set(null);
-        }
-      },
-      error: error => {
-        console.error('Lỗi xóa sản phẩm:', error);
-        alert(
-          error.error?.message ??
-          error.error?.Message ??
-          'Không thể xóa sản phẩm.'
-        );
-      }
-    });
-  }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
@@ -428,19 +101,103 @@ export class ProductListComponent implements OnInit {
     this.showAddForm.set(false);
   }
 
-  private emptyProduct(): ProductForm {
-    return {
-      barcode: '',
-      sku: '',
-      name: '',
-      description: '',
-      unit: 'Cái',
-      costPrice: 0,
-      sellingPrice: 0,
-      imageUrl: '',
-      categoryId: 0,
-      supplierId: null,
-      status: 'Active'
-    };
+  openProductDetail(product: StoreProduct): void {
+    this.selectedProduct.set(product);
+    this.detailQty.set(1);
+    this.activeImageIndex.set(0);
+  }
+
+  getProductImages(product: StoreProduct): string[] {
+    const imgs = (product as StoreProduct & { images?: string[] }).images;
+    if (imgs && imgs.length > 0) return imgs;
+    return product.imageUrl ? [product.imageUrl] : [];
+  }
+
+  changeDetailQty(delta: number): void {
+    this.detailQty.update((q) => Math.max(1, q + delta));
+  }
+
+  addDetailToCart(product: StoreProduct): void {
+    const qty = this.detailQty();
+    for (let i = 0; i < qty; i++) {
+      this.addToCart(product);
+    }
+    this.selectedProduct.set(null);
+  }
+  readonly imagePreview = signal('');
+  readonly imagePreviews = signal<string[]>([]);
+  readonly activeImageIndex = signal(0);
+  readonly isAdmin = computed(() => this.auth.userRole() === 'Admin');
+  newProduct: StoreProduct = this.emptyProduct();
+  readonly filteredProducts = computed(() => {
+    const q = this.search().trim().toLocaleLowerCase('vi');
+    return this.products().filter(
+      (p) =>
+        (this.selectedCategory() === 'Tất cả' || p.category === this.selectedCategory()) &&
+        (!q || `${p.name} ${p.category}`.toLocaleLowerCase('vi').includes(q)),
+    );
+  });
+  constructor(readonly cart: CartService, readonly auth: AuthService) {}
+  addToCart(p: StoreProduct): void {
+    if (this.auth.userRole() === 'Cashier') this.cart.addToPos(p);
+    else this.cart.add(p);
+    this.addedProduct.set(p.id);
+    setTimeout(() => {
+      if (this.addedProduct() === p.id) this.addedProduct.set('');
+    }, 1300);
+  }
+
+  openAddForm(): void {
+    this.newProduct = this.emptyProduct();
+    this.imagePreview.set('');
+    this.imagePreviews.set([]);
+    this.showAddForm.set(true);
+  }
+
+  removePreviewImage(index: number): void {
+    this.imagePreviews.update((list) => list.filter((_, i) => i !== index));
+    const updated = this.imagePreviews();
+    this.imagePreview.set(updated[0] ?? '');
+    this.newProduct = { ...this.newProduct, imageUrl: updated[0] ?? '', images: updated } as StoreProduct;
+  }
+
+  onImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    for (const file of files) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const image = String(reader.result ?? '');
+        if (!image) return;
+        this.imagePreviews.update((list) => [...list, image]);
+        const updated = this.imagePreviews();
+        this.imagePreview.set(updated[0] ?? '');
+        this.newProduct = { ...this.newProduct, imageUrl: updated[0] ?? '', images: updated } as StoreProduct;
+      };
+      reader.readAsDataURL(file);
+    }
+    input.value = '';
+  }
+
+  saveProduct(): void {
+    const product = this.newProduct;
+    if (!product.name.trim() || !product.category.trim() || !product.unit.trim() || product.price <= 0) return;
+    const saved = { ...product, id: `custom-${Date.now()}`, mark: product.name.trim().slice(0, 12), tone: 'mint' };
+    const updated = [saved, ...this.products()];
+    this.products.set(updated);
+    localStorage.setItem('minimart_products', JSON.stringify(updated));
+    this.showAddForm.set(false);
+  }
+
+  private emptyProduct(): StoreProduct {
+    return { id: '', name: '', category: '', price: 0, unit: '', mark: '', tone: 'mint', description: '' };
+  }
+
+  private loadProducts(): StoreProduct[] {
+    try {
+      const saved = localStorage.getItem('minimart_products');
+      return saved ? [...JSON.parse(saved) as StoreProduct[], ...this.defaultProducts] : this.defaultProducts;
+    } catch { return this.defaultProducts; }
   }
 }

@@ -1,4 +1,3 @@
-
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniMart.Shared.Responses;
@@ -19,7 +18,6 @@ public class CategoriesController : ControllerBase
         _context = context;
     }
 
-    // GET: api/Categories
     [HttpGet]
     public async Task<ActionResult<ApiResponse<List<CategoryDto>>>> GetCategories()
     {
@@ -36,48 +34,19 @@ public class CategoriesController : ControllerBase
         return Ok(ApiResponse<List<CategoryDto>>.Ok(list));
     }
 
-    // POST: api/Categories
     [HttpPost]
-    public async Task<ActionResult<ApiResponse<CategoryDto>>> CreateCategory(
-        [FromBody] CategoryDto dto)
+    public async Task<ActionResult<ApiResponse<CategoryDto>>> CreateCategory([FromBody] CategoryDto dto)
     {
-        // Kiểm tra tên danh mục
-        if (string.IsNullOrWhiteSpace(dto.Name))
-        {
-            return BadRequest(
-                ApiResponse<CategoryDto>.Fail("Tên danh mục không được để trống."));
-        }
-
-        var name = dto.Name.Trim();
-
-        // Kiểm tra danh mục trùng tên
-        var exists = await _context.Categories
-            .AnyAsync(c => c.Name.ToLower() == name.ToLower());
-
-        if (exists)
-        {
-            return BadRequest(
-                ApiResponse<CategoryDto>.Fail("Danh mục đã tồn tại."));
-        }
-
         var category = new Category
         {
-            Name = name,
+            Name = dto.Name.Trim(),
             Description = dto.Description
         };
 
         _context.Categories.Add(category);
         await _context.SaveChangesAsync();
 
-        var result = new CategoryDto
-        {
-            Id = category.Id,
-            Name = category.Name,
-            Description = category.Description,
-            ProductCount = 0
-        };
-
-        return Ok(ApiResponse<CategoryDto>.Ok(
-            result, "Thêm danh mục thành công."));
+        dto.Id = category.Id;
+        return Ok(ApiResponse<CategoryDto>.Ok(dto, "Thêm danh mục thành công."));
     }
 }

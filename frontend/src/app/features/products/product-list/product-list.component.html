@@ -41,7 +41,7 @@
     @for (p of filteredProducts(); track p.id) {
       <article class="product-card">
         <button class="product-art product-image-button" [class]="'product-art product-image-button ' + p.tone" type="button" (click)="openProductDetail(p)" [attr.aria-label]="'Xem chi tiết ' + p.name">
-          @if (p.imageUrl) { <img [src]="p.imageUrl" [alt]="p.name" (error)="onProductImageError(p, $event)" /> }
+          @if (p.imageUrl) { <img [src]="p.imageUrl" [alt]="p.name" /> }
           @else { <span>{{ p.mark }}</span><small>{{ p.unit }}</small> }
         </button>
         <div class="product-copy">
@@ -149,54 +149,12 @@
     <div class="modal-backdrop" (click)="showAddForm.set(false)">
       <section class="product-modal add-product-modal" role="dialog" aria-modal="true" aria-label="Thêm sản phẩm" (click)="$event.stopPropagation()">
         <button class="modal-close" type="button" aria-label="Đóng" (click)="showAddForm.set(false)">×</button>
-        <p class="eyebrow">QUẢN LÝ DANH MỤC</p>
-        <h2>{{ editingProductId ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm' }}</h2>
-
-        @if (errorMessage()) {
-          <p class="error-banner" style="color: #dc2626; margin-bottom: 12px;">{{ errorMessage() }}</p>
-        }
-
+        <p class="eyebrow">QUẢN LÝ DANH MỤC</p><h2>Thêm sản phẩm</h2>
         <form #productForm="ngForm" (ngSubmit)="saveProduct()">
-          <div class="form-row">
-            <label>Mã Barcode *
-              <input name="barcode" [(ngModel)]="newProduct.barcode" required placeholder="VD: 8934563138165" />
-            </label>
-            <label>Mã SKU
-              <input name="sku" [(ngModel)]="newProduct.sku" placeholder="VD: SP-001" />
-            </label>
-          </div>
-
-          <label>Tên sản phẩm *
-            <input name="name" [(ngModel)]="newProduct.name" required />
-          </label>
-
-          <div class="form-row">
-            <label>Danh mục *
-              <select name="categoryId" [(ngModel)]="newProduct.categoryId" required>
-                <option [ngValue]="0" disabled>-- Chọn danh mục --</option>
-                @for (cat of categoryOptions; track cat.id) {
-                  <option [ngValue]="cat.id">{{ cat.name }}</option>
-                }
-              </select>
-            </label>
-            <label>Đơn vị *
-              <input name="unit" [(ngModel)]="newProduct.unit" required placeholder="Ví dụ: Chai 500ml" />
-            </label>
-          </div>
-
-          <div class="form-row">
-            <label>Giá nhập (VNĐ)
-              <input name="costPrice" type="number" min="0" [(ngModel)]="newProduct.costPrice" />
-            </label>
-            <label>Giá bán (VNĐ) *
-              <input name="sellingPrice" type="number" min="1" [(ngModel)]="newProduct.sellingPrice" required />
-            </label>
-          </div>
-
-          <div class="image-upload">
-            <label>Hình ảnh sản phẩm
-              <input type="file" accept="image/*" (change)="onImageSelected($event)" />
-            </label>
+          <label>Tên sản phẩm<input name="name" [(ngModel)]="newProduct.name" required /></label>
+          <div class="form-row"><label>Danh mục<input name="category" [(ngModel)]="newProduct.category" required placeholder="Ví dụ: Đồ uống" /></label><label>Đơn vị<input name="unit" [(ngModel)]="newProduct.unit" required placeholder="Ví dụ: Chai 500ml" /></label></div>
+          <label>Giá bán (VNĐ)<input name="price" type="number" min="1" [(ngModel)]="newProduct.price" required /></label>
+          <label class="image-upload">Hình ảnh sản phẩm (chọn được nhiều ảnh)<input type="file" accept="image/*" multiple (change)="onImageSelected($event)" />
             @if (imagePreviews().length > 0) {
               <div class="upload-preview-grid">
                 @for (img of imagePreviews(); track $index) {
@@ -206,21 +164,10 @@
                   </div>
                 }
               </div>
-            } @else {
-              <span>Chọn ảnh từ thiết bị của bạn</span>
-            }
-          </div>
-
-          <label>Mô tả
-            <textarea name="description" rows="3" [(ngModel)]="newProduct.description"></textarea>
+            } @else { <span>Chọn một hoặc nhiều ảnh từ thiết bị của bạn</span> }
           </label>
-
-          <div class="form-actions">
-            <button type="button" class="cancel-button" (click)="showAddForm.set(false)">Hủy</button>
-            <button class="admin-add-button" type="submit" [disabled]="productForm.invalid || saving()">
-              {{ saving() ? 'Đang lưu...' : 'Lưu sản phẩm' }}
-            </button>
-          </div>
+          <label>Mô tả<textarea name="description" rows="3" [(ngModel)]="newProduct.description"></textarea></label>
+          <div class="form-actions"><button type="button" class="cancel-button" (click)="showAddForm.set(false)">Hủy</button><button class="admin-add-button" type="submit" [disabled]="productForm.invalid">Lưu sản phẩm</button></div>
         </form>
       </section>
     </div>
