@@ -3,6 +3,12 @@ import { Component, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TOP_SELLING_PRODUCTS } from '../../../core/data/demo-catalog.data';
 import { environment } from '../../../../environments/environment';
+import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
+import { BadgeComponent } from '../../../shared/components/badge/badge.component';
+import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
+import { LoadingComponent } from '../../../shared/components/loading/loading.component';
+import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
+import { ToastService } from '../../../core/services/toast.service';
 
 type ReportRange = 'today' | '7d' | '30d';
 
@@ -97,16 +103,30 @@ const RECENT_ORDERS: RecentOrderRow[] = [
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, CurrencyPipe, RouterLink],
+  imports: [
+    CommonModule,
+    CurrencyPipe,
+    RouterLink,
+    AppIconComponent,
+    BadgeComponent,
+    EmptyStateComponent,
+    LoadingComponent,
+    PackIllustrationComponent,
+  ],
   templateUrl: './dashboard.component.html',
   styleUrls: ['./dashboard.component.scss'],
 })
 export class DashboardComponent {
   readonly isDemoMode = environment.demoMode;
+  readonly isLoading = signal(false);
+  readonly errorMsg = signal('');
   readonly range = signal<ReportRange>('today');
   readonly lowStockAlerts = LOW_STOCK_ALERTS;
   readonly recentOrders = RECENT_ORDERS;
   readonly exportMsg = signal('');
+  readonly kpiIcons = ['cash', 'receipt', 'tag', 'users'];
+
+  constructor(private readonly toast: ToastService) {}
 
   readonly kpis = computed(() => FIXED_KPI[this.range()]);
   readonly revenueSeries = computed(() => FIXED_SERIES[this.range()]);
@@ -153,6 +173,7 @@ export class DashboardComponent {
     a.click();
     URL.revokeObjectURL(url);
     this.exportMsg.set(`Đã xuất file minimart-bao-cao-${rLabel}.csv`);
+    this.toast.show(`Đã xuất file minimart-bao-cao-${rLabel}.csv`, 'success');
     setTimeout(() => this.exportMsg.set(''), 3000);
   }
 }
