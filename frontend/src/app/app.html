@@ -1,42 +1,237 @@
-<div class="app-root">
-  <header class="app-navbar">
-    <a class="brand" routerLink="/"
-      ><span class="brand-mark">M</span><span>MiniMart</span></a
-    >
-    @if (auth.isLoggedIn()) {
-      <nav>
-        @if (auth.userRole() === 'Customer') {
-          <a routerLink="/products" routerLinkActive="active">Sản phẩm</a>
-          <a routerLink="/orders" routerLinkActive="active">Đơn hàng</a>
-          <a routerLink="/cart" routerLinkActive="active"
-            >Giỏ hàng <b>{{ cart.itemCount() }}</b></a
+@if (isBackoffice()) {
+  <!-- Shell nội bộ dành riêng cho Admin, Cashier, Stockkeeper -->
+  <div class="bo-shell" data-shell="backoffice" [attr.data-theme]="theme.current()">
+    <aside class="bo-sidebar" [class.bo-sidebar-collapsed]="sidebarCollapsed()">
+      <a class="bo-brand" [routerLink]="auth.homePathForRole()">
+        <span class="bo-brand-mark">
+          <app-icon name="store" [size]="22" />
+        </span>
+        @if (!sidebarCollapsed()) {
+          <span class="bo-brand-text">
+            <strong>Mini<span>Mart</span></strong>
+            <small>QUẢN LÝ THÔNG MINH</small>
+          </span>
+        }
+      </a>
+
+      <div class="bo-branch">
+        <app-icon class="bo-branch-icon" name="store" [size]="18" />
+        @if (!sidebarCollapsed()) {
+          <div class="bo-branch-info">
+            <div class="bo-branch-name">MiniMart Quy Nhơn</div>
+            <div class="bo-branch-sub">Chi nhánh trung tâm</div>
+          </div>
+          <app-icon name="down" [size]="16" />
+        }
+      </div>
+
+      @if (!sidebarCollapsed()) {
+        <p class="bo-nav-label">KHÔNG GIAN LÀM VIỆC</p>
+      }
+
+      <nav class="bo-nav" aria-label="Điều hướng chính">
+        @for (item of visibleNav(); track item.path) {
+          <a
+            class="bo-nav-item"
+            [routerLink]="item.path"
+            routerLinkActive="bo-nav-active"
+            [attr.title]="item.label"
           >
-        }
-        @if (auth.userRole() === 'Cashier') {
-          <a routerLink="/pos" routerLinkActive="active">Bán hàng tại quầy</a>
-          <a routerLink="/products" routerLinkActive="active">Tra cứu sản phẩm</a>
-        }
-        @if (auth.userRole() === 'Stockkeeper') {
-          <a routerLink="/inventory" routerLinkActive="active">Tồn kho</a>
-        }
-        @if (auth.userRole() === 'Admin') {
-          <a routerLink="/reports" routerLinkActive="active">Báo cáo</a>
-          <a routerLink="/products" routerLinkActive="active">Sản phẩm</a>
-          <a routerLink="/pos" routerLinkActive="active">Bán hàng</a>
-          <a routerLink="/inventory" routerLinkActive="active">Tồn kho</a>
+            <app-icon [name]="item.icon" [size]="20" />
+            @if (!sidebarCollapsed()) {
+              <span class="bo-nav-text">{{ item.label }}</span>
+              @if (item.badge) {
+                <span class="bo-nav-badge">{{ item.badge }}</span>
+              }
+            }
+          </a>
         }
       </nav>
-      <div class="account">
-        <span class="account-info">{{ auth.fullName() }} · {{ roleLabel() }}</span>
-        <span class="account-role-mobile">{{ roleLabel() }}</span>
-        <button class="mm-btn mm-btn-primary" type="button" (click)="auth.logout()">Đăng xuất</button>
+
+      <div class="bo-sidebar-bottom">
+        @if (!sidebarCollapsed()) {
+          <div class="bo-greeting">
+            <span class="bo-greeting-icon">
+              <app-icon name="leaf" [size]="18" />
+            </span>
+            <p class="bo-greeting-title">Một ngày bán hàng tốt lành!</p>
+            <p class="bo-greeting-sub">Vận hành nhẹ nhàng,<br />kinh doanh hiệu quả.</p>
+          </div>
+        }
+        <button
+          type="button"
+          class="bo-nav-item bo-help-btn"
+          (click)="openModal('help')"
+          title="Trợ giúp & hỗ trợ"
+        >
+          <app-icon name="help" [size]="20" />
+          @if (!sidebarCollapsed()) {
+            <span>Trợ giúp & hỗ trợ</span>
+          }
+        </button>
+        <div class="bo-version">
+          <span class="bo-version-dot"></span>
+          @if (!sidebarCollapsed()) {
+            <span>Phiên bản 1.0.0 · MiniMart</span>
+          }
+        </div>
       </div>
-    } @else {
-      <div class="account">
-        <a routerLink="/login">Đăng nhập</a><a routerLink="/register">Tạo tài khoản</a>
+    </aside>
+
+    <div class="bo-workspace" [class.bo-workspace-collapsed]="sidebarCollapsed()">
+      <header class="bo-header">
+        <div class="bo-header-left">
+          <button
+            type="button"
+            class="bo-btn-icon"
+            (click)="toggleSidebar()"
+            aria-label="Thu gọn hoặc mở rộng thanh bên"
+          >
+            <app-icon name="menu" [size]="20" />
+          </button>
+          <span class="bo-breadcrumb-root">Không gian làm việc</span>
+          <app-icon class="bo-breadcrumb-sep" name="chevron" [size]="14" />
+          <span class="bo-breadcrumb-current">{{ pageTitle() }}</span>
+        </div>
+
+        <div class="bo-header-right">
+          <div class="bo-theme-picker" role="group" aria-label="Chọn giao diện màu">
+            @for (t of theme.themes; track t.id) {
+              <button
+                type="button"
+                class="bo-theme-btn"
+                (click)="theme.setTheme(t.id)"
+                [attr.aria-label]="t.name"
+                [attr.aria-pressed]="theme.current() === t.id"
+                [attr.title]="t.name"
+              >
+                <span
+                  class="bo-theme-dot"
+                  [class.bo-theme-selected]="theme.current() === t.id"
+                  [attr.data-swatch]="t.id"
+                ></span>
+              </button>
+            }
+          </div>
+
+          <span class="bo-header-divider"></span>
+
+          <button
+            type="button"
+            class="bo-btn-icon bo-notify-btn"
+            (click)="openModal('notifications')"
+            aria-label="Thông báo tồn kho"
+          >
+            <app-icon name="bell" [size]="20" />
+            @if (lowStockAlerts().length > 0) {
+              <span class="bo-notify-dot"></span>
+            }
+          </button>
+
+          <div class="bo-user">
+            <span class="bo-avatar">{{ roleShortCode() }}</span>
+            <div class="bo-user-meta">
+              <strong>{{ auth.fullName() || roleLabel() }}</strong>
+              <span>{{ roleLabel() }}</span>
+            </div>
+            <button
+              type="button"
+              class="bo-btn-icon bo-logout-btn"
+              (click)="auth.logout()"
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+            >
+              <app-icon name="logout" [size]="18" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="bo-main">
+        <router-outlet></router-outlet>
+      </main>
+
+      <footer class="bo-footer">
+        <div class="bo-shortcuts">
+          <span><kbd class="bo-shortcut">F2</kbd> Tìm sản phẩm</span>
+          <span><kbd class="bo-shortcut">F9</kbd> Thanh toán</span>
+          <span><kbd class="bo-shortcut">Esc</kbd> Đóng hộp thoại</span>
+        </div>
+        <span>MiniMart · Đơn giản vận hành, nâng tầm kinh doanh.</span>
+      </footer>
+    </div>
+
+    <app-modal
+      [open]="activeModal() === 'notifications'"
+      title="Cảnh báo tồn kho"
+      (closed)="closeModal()"
+    >
+      @if (lowStockAlerts().length > 0) {
+        <div class="bo-alert-list">
+          @for (item of lowStockAlerts(); track item.name) {
+            <div class="bo-alert-row">
+              <span>{{ item.name }}</span>
+              <span class="bo-alert-qty" [class.bo-alert-zero]="item.quantity === 0">
+                {{ item.quantity === 0 ? 'Hết hàng' : 'Còn ' + item.quantity + ' ' + item.unit }}
+              </span>
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="bo-modal-note">Tất cả sản phẩm đang ở mức tồn kho an toàn.</p>
+      }
+    </app-modal>
+
+    <app-modal
+      [open]="activeModal() === 'help'"
+      title="Trợ giúp & hỗ trợ"
+      (closed)="closeModal()"
+    >
+      <p class="bo-modal-text">
+        MiniMart giúp bạn quản lý bán hàng tại quầy, sản phẩm và tồn kho tập trung tại một nơi.
+      </p>
+      <div class="bo-help-shortcuts">
+        <p><kbd class="bo-shortcut">F2</kbd> Tìm nhanh sản phẩm hoặc quét mã vạch.</p>
+        <p><kbd class="bo-shortcut">F9</kbd> Xác nhận thanh toán giỏ hàng tại quầy.</p>
+        <p><kbd class="bo-shortcut">Esc</kbd> Đóng hộp thoại đang mở.</p>
       </div>
-    }
-  </header>
-  <main><router-outlet></router-outlet></main>
-  <app-chatbot />
-</div>
+      <div class="bo-help-themes">
+        @for (t of theme.themes; track t.id) {
+          <button type="button" class="bo-btn-secondary" (click)="theme.setTheme(t.id)">
+            {{ t.name }}
+          </button>
+        }
+      </div>
+    </app-modal>
+
+    <app-toast />
+  </div>
+} @else {
+  <!-- Giữ nguyên giao diện cũ cho Customer và Guest -->
+  <div class="app-root">
+    <header class="app-navbar">
+      <a class="brand" routerLink="/"><span class="brand-mark">M</span><span>MiniMart</span></a>
+      @if (auth.isLoggedIn()) {
+        <nav>
+          @if (auth.userRole() === 'Customer') {
+            <a routerLink="/products" routerLinkActive="active">Sản phẩm</a>
+            <a routerLink="/orders" routerLinkActive="active">Đơn hàng</a>
+            <a routerLink="/cart" routerLinkActive="active">Giỏ hàng <b>{{ cart.itemCount() }}</b></a>
+          }
+        </nav>
+        <div class="account">
+          <span class="account-info">{{ auth.fullName() }} · {{ roleLabel() }}</span>
+          <span class="account-role-mobile">{{ roleLabel() }}</span>
+          <button class="mm-btn mm-btn-primary" type="button" (click)="auth.logout()">Đăng xuất</button>
+        </div>
+      } @else {
+        <div class="account">
+          <a routerLink="/login">Đăng nhập</a>
+          <a routerLink="/register">Tạo tài khoản</a>
+        </div>
+      }
+    </header>
+    <main><router-outlet></router-outlet></main>
+  </div>
+}
+<app-chatbot />
