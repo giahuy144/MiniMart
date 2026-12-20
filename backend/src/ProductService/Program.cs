@@ -3,6 +3,7 @@ using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Middlewares;
 using MiniMart.Shared.Security;
 using ProductService.Data;
+using ProductService.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,6 +12,15 @@ builder.Services.AddCustomSwagger("MiniMart Product Service");
 
 var databaseProvider = builder.Configuration["Database:Provider"] ?? "MySql";
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend", policy =>
+    {
+        policy.WithOrigins("http://localhost:4200")
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
 builder.Services.AddDbContext<ProductDbContext>(options =>
 {
     if (databaseProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
@@ -30,6 +40,9 @@ builder.Services.AddDbContext<ProductDbContext>(options =>
 });
 
 builder.Services.AddCustomJwtAuthentication(builder.Configuration);
+builder.Services.AddScoped<IProductService, ProductBusinessService>();
+builder.Services.AddScoped<ICategoryService, CategoryService>();
+builder.Services.AddScoped<ISupplierService, SupplierService>();
 
 var app = builder.Build();
 

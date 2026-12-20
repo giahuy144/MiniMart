@@ -560,3 +560,44 @@
   line-height: 1;
   cursor: pointer;
 }
+
+
+.admin-product-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.admin-product-actions button {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.admin-product-actions button:first-child {
+  color: #2563eb;
+}
+
+.admin-product-actions button:last-child {
+  color: #dc2626;
+}
+
+.admin-product-actions button:hover {
+  background: #f3f4f6;
+}
+
+.add-product-modal {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.add-product-modal select,
+.add-product-modal input,
+.add-product-modal textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
