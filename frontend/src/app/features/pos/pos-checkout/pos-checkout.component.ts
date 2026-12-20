@@ -10,7 +10,7 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
 import { BadgeComponent } from '../../../shared/components/badge/badge.component';
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ToastService } from '../../../core/services/toast.service';
-import { BackCustomer, BackofficeDataService } from '../../../core/services/backoffice-data.service';
+import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../core/services/backoffice-data.service';
 
 interface DemoMember {
   phone: string;
@@ -93,6 +93,7 @@ export class PosCheckoutComponent implements AfterViewInit {
   readonly matchedCustomer = signal<DemoMember | null>(null);
   readonly customerLookupMsg = signal('');
   readonly promoEnabled = signal(false);
+  readonly appliedPromotion = signal<BackPromotion | null>(null);
   readonly paymentMethod = signal<PaymentMethod>('cash');
   readonly cashGiven = signal<number | null>(null);
   readonly busy = signal(false);
@@ -127,9 +128,15 @@ export class PosCheckoutComponent implements AfterViewInit {
   readonly discountAmount = computed(() => {
     const subtotal = this.cart.posSubtotal();
     if (subtotal <= 0) return 0;
-    const memberRate = this.matchedCustomer()?.discountRate ?? 0;
-    const promoRate = this.promoEnabled() ? 0.05 : 0;
-    return Math.round(subtotal * (memberRate + promoRate));
+    const memberDiscount = Math.round(subtotal * (this.matchedCustomer()?.discountRate ?? 0));
+    const promo = this.appliedPromotion();
+    let promoDiscount = 0;
+    if (promo && subtotal >= promo.minimum) {
+      promoDiscount = promo.type === 'percent' ? Math.round((subtotal * promo.value) / 100) : promo.value;
+    } else if (this.promoEnabled()) {
+      promoDiscount = Math.round(subtotal * 0.05);
+    }
+    return Math.min(subtotal, memberDiscount + promoDiscount);
   });
 
   readonly grandTotal = computed(() => Math.max(0, this.cart.posSubtotal() - this.discountAmount()));
@@ -225,11 +232,22 @@ export class PosCheckoutComponent implements AfterViewInit {
   applyPromoInput(): void {
     const code = this.promoCode.trim().toUpperCase();
     if (!code) {
+      this.appliedPromotion.set(null);
       this.togglePromo();
       return;
     }
+    const found = this.store.findPromotionByCode(code);
+    if (!found) {
+      this.showNotice('warning', `Mã khuyến mãi "${code}" không hợp lệ hoặc đang tạm dừng.`);
+      return;
+    }
+    if (this.cart.posSubtotal() < found.minimum) {
+      this.showNotice('warning', `Đơn tối thiểu ${this.money(found.minimum)} để áp dụng mã ${found.code}.`);
+      return;
+    }
+    this.appliedPromotion.set(found);
     this.promoEnabled.set(true);
-    this.showNotice('info', `Đã áp dụng ưu đãi khuyến mãi 5% (${code}).`);
+    this.showNotice('success', `Đã áp dụng mã ${found.code} (${found.type === 'percent' ? found.value + '%' : this.money(found.value)}).`);
   }
 
   lookupCustomer(): void {
@@ -304,6 +322,7 @@ export class PosCheckoutComponent implements AfterViewInit {
     this.customerPhone = '';
     this.promoCode = '';
     this.promoEnabled.set(false);
+    this.appliedPromotion.set(null);
     this.cashGiven.set(null);
     this.closeModal();
     this.showNotice('info', 'Đã xóa toàn bộ đơn hàng hiện tại.');

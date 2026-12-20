@@ -51,6 +51,7 @@ export class App {
     { path: '/pos', label: 'Bán hàng tại quầy', icon: 'cart', roles: ['Admin', 'Cashier'], badge: 'POS' },
     { path: '/products', label: 'Sản phẩm', icon: 'box', roles: ['Admin', 'Cashier'] },
     { path: '/inventory', label: 'Quản lý kho', icon: 'warehouse', roles: ['Admin', 'Stockkeeper'] },
+    { path: '/promotions', label: 'Khuyến mãi', icon: 'tag', roles: ['Admin'] },
     { path: '/customers', label: 'Khách hàng', icon: 'users', roles: ['Admin', 'Cashier'] },
     { path: '/back-orders', label: 'Đơn hàng', icon: 'receipt', roles: ['Admin', 'Cashier'] },
   ];

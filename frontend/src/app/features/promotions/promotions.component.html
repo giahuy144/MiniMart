@@ -1,0 +1,102 @@
+<div class="bo-page">
+  <div class="bo-page-head">
+    <div>
+      <h1 class="bo-page-title">Khuyến mãi</h1>
+      <p class="bo-page-sub">Quản lý mã giảm giá đồng bộ trực tiếp với quầy bán hàng POS.</p>
+    </div>
+    <button type="button" class="bo-btn-primary" (click)="openCreate()">
+      <app-icon name="plus" [size]="16" />
+      Tạo khuyến mãi
+    </button>
+  </div>
+
+  <div class="bo-filters">
+    <div class="bo-search-wrap">
+      <app-icon class="bo-search-icon" name="search" [size]="18" />
+      <input
+        type="text"
+        class="bo-field bo-search-input"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="searchQuery.set($event)"
+        placeholder="Tìm theo tên chương trình hoặc mã giảm giá..."
+        aria-label="Tìm khuyến mãi"
+      />
+    </div>
+    <select class="bo-field bo-filter-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)" aria-label="Lọc trạng thái khuyến mãi">
+      <option value="all">Tất cả trạng thái</option>
+      <option value="active">Đang chạy</option>
+      <option value="inactive">Tạm dừng</option>
+    </select>
+  </div>
+
+  @if (filteredPromotions().length > 0) {
+    <div class="promo-grid">
+      @for (p of filteredPromotions(); track p.id) {
+        <article class="bo-panel promo-card">
+          <div class="promo-card-top">
+            <span class="promo-icon-box">
+              <app-icon name="tag" [size]="20" />
+            </span>
+            <app-badge [variant]="p.active ? 'success' : 'neutral'">
+              {{ p.active ? 'Đang chạy · Demo' : 'Tạm dừng' }}
+            </app-badge>
+          </div>
+          <h2 class="promo-card-title">{{ p.name }}</h2>
+          <p class="promo-card-val">{{ discountLabel(p) }}</p>
+          <p class="promo-card-meta">Đơn từ {{ money(p.minimum) }} · HSD: {{ p.expiresAt }}</p>
+          <div class="promo-code-box">{{ p.code }}</div>
+          <div class="promo-card-actions">
+            <button type="button" class="bo-btn-secondary btn-sm" (click)="toggleActive(p)">
+              {{ p.active ? 'Tạm dừng' : 'Bật lại' }}
+            </button>
+            <button type="button" class="bo-btn-secondary btn-sm" (click)="openEdit(p)">Sửa</button>
+            <button type="button" class="bo-btn-icon btn-sm-icon btn-del" (click)="deletePromotion(p)" aria-label="Xóa khuyến mãi">
+              <app-icon name="trash" [size]="16" />
+            </button>
+          </div>
+        </article>
+      }
+    </div>
+  } @else {
+    <app-empty-state icon="tag" title="Chưa có chương trình khuyến mãi" description="Tạo mã giảm giá đầu tiên hoặc xóa bộ lọc tìm kiếm.">
+      <button type="button" class="bo-btn-secondary" (click)="searchQuery.set(''); statusFilter.set('all')">Xóa bộ lọc</button>
+    </app-empty-state>
+  }
+</div>
+
+<app-modal [open]="formOpen()" [title]="editingId() ? 'Cập nhật khuyến mãi' : 'Tạo chương trình khuyến mãi'" (closed)="formOpen.set(false)">
+  <form class="promo-form" (ngSubmit)="savePromotion()">
+    @if (formError()) {
+      <p class="form-error">{{ formError() }}</p>
+    }
+    <label class="form-label">Tên chương trình *
+      <input name="pName" class="bo-field" [ngModel]="form().name" (ngModelChange)="updateField('name', $event)" required />
+    </label>
+    <label class="form-label">Mã khuyến mãi *
+      <input name="pCode" class="bo-field" [ngModel]="form().code" (ngModelChange)="updateField('code', $event)" placeholder="MINI10" required />
+    </label>
+    <div class="form-grid-2">
+      <label class="form-label">Loại giảm
+        <select name="pType" class="bo-field" [ngModel]="form().type" (ngModelChange)="updateField('type', $event)">
+          <option value="percent">Phần trăm (%)</option>
+          <option value="fixed">Số tiền cố định (₫)</option>
+        </select>
+      </label>
+      <label class="form-label">Giá trị giảm *
+        <input name="pVal" type="number" min="1" class="bo-field" [ngModel]="form().value" (ngModelChange)="updateField('value', $event)" required />
+      </label>
+    </div>
+    <div class="form-grid-2">
+      <label class="form-label">Đơn tối thiểu (VNĐ)
+        <input name="pMin" type="number" min="0" class="bo-field" [ngModel]="form().minimum" (ngModelChange)="updateField('minimum', $event)" />
+      </label>
+      <label class="form-label">Thời hạn
+        <input name="pExp" class="bo-field" [ngModel]="form().expiresAt" (ngModelChange)="updateField('expiresAt', $event)" placeholder="31/12/2026" />
+      </label>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="bo-btn-secondary" (click)="formOpen.set(false)">Hủy</button>
+      <button type="submit" class="bo-btn-primary">Lưu khuyến mãi</button>
+    </div>
+  </form>
+</app-modal>

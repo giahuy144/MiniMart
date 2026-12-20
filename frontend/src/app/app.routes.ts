@@ -58,6 +58,12 @@ export const routes: Routes = [
       import('./features/reports/dashboard/dashboard.component').then((m) => m.DashboardComponent),
   },
   {
+    path: 'promotions',
+    canActivate: [authGuard, roleGuard], data: { roles: ['Admin'] },
+    loadComponent: () =>
+      import('./features/promotions/promotions.component').then((m) => m.PromotionsComponent),
+  },
+  {
     path: 'customers',
     canActivate: [authGuard, roleGuard], data: { roles: ['Admin', 'Cashier'] },
     loadComponent: () =>
