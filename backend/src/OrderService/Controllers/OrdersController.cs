@@ -17,6 +17,8 @@ namespace OrderService.Controllers;
 [Route("api/[controller]")]
 public class OrdersController : ControllerBase
 {
+    private const string HttpClientName = "MiniMartServices";
+
     private readonly OrderDbContext _context;
     private readonly IOrderOrchestrationService _orchestrationService;
     private readonly IHttpClientFactory _httpClientFactory;
@@ -43,8 +45,12 @@ public class OrdersController : ControllerBase
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
     {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
         if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
         {
             return BadRequest(ApiResponse<object>.Fail(dateError!));
@@ -53,7 +59,7 @@ public class OrdersController : ControllerBase
         // Nếu người dùng là Customer, chỉ cho phép xem đơn hàng của chính mình
         if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
         {
-            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync();
+            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync(cancellationToken);
             if (!resolvedCustomerId.HasValue)
             {
                 return Ok(PagedResponse<OrderDto>.Create(new List<OrderDto>(), 0, page, pageSize));
@@ -62,6 +68,7 @@ public class OrdersController : ControllerBase
         }
 
         var query = _context.Orders
+            .AsNoTracking()
             .Include(o => o.Details)
             .Include(o => o.Payments)
             .AsQueryable();
@@ -78,7 +85,8 @@ public class OrdersController : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(status))
         {
-            query = query.Where(o => o.Status.ToLower() == status.Trim().ToLower());
+            var normalizedStatus = status.Trim().ToLower();
+            query = query.Where(o => o.Status.ToLower() == normalizedStatus);
         }
 
         if (customerId.HasValue && customerId.Value > 0)
@@ -89,10 +97,13 @@ public class OrdersController : ControllerBase
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim().ToLower();
-            query = query.Where(o => o.OrderNumber.ToLower().Contains(s) || o.CustomerName.ToLower().Contains(s) || o.CustomerPhone.Contains(s));
+            query = query.Where(o =>
+                o.OrderNumber.ToLower().Contains(s) ||
+                o.CustomerName.ToLower().Contains(s) ||
+                o.CustomerPhone.Contains(s));
         }
 
-        var total = await query.CountAsync();
+        var total = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderByDescending(o => o.CreatedAt)
             .Skip((page - 1) * pageSize)
@@ -133,19 +144,20 @@ public class OrdersController : ControllerBase
                     PaymentTime = p.PaymentTime
                 }).ToList()
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Ok(PagedResponse<OrderDto>.Create(items, total, page, pageSize));
     }
 
     [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier, RoleConstants.Customer)]
-    [HttpGet("{id}")]
-    public async Task<ActionResult<ApiResponse<OrderDto>>> GetOrderById(Guid id)
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ApiResponse<OrderDto>>> GetOrderById(Guid id, CancellationToken cancellationToken = default)
     {
         var o = await _context.Orders
+            .AsNoTracking()
             .Include(x => x.Details)
             .Include(x => x.Payments)
-            .FirstOrDefaultAsync(x => x.Id == id);
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
         if (o == null)
         {
@@ -155,7 +167,7 @@ public class OrdersController : ControllerBase
         // Nếu người dùng là Customer, kiểm tra quyền sở hữu đơn hàng
         if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
         {
-            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync();
+            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync(cancellationToken);
             if (!resolvedCustomerId.HasValue || o.CustomerId != resolvedCustomerId.Value)
             {
                 return StatusCode(403, ApiResponse<OrderDto>.Fail("Bạn không có quyền xem đơn hàng này."));
@@ -202,11 +214,27 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponse<OrderDto>.Ok(dto));
     }
 
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier, RoleConstants.Customer)]
     [HttpPost]
-    public async Task<ActionResult<ApiResponse<OrderDto>>> CreateOrder([FromBody] CreateOrderRequestDto request)
+    public async Task<ActionResult<ApiResponse<OrderDto>>> CreateOrder(
+        [FromBody] CreateOrderRequestDto request,
+        CancellationToken cancellationToken = default)
     {
-        var username = User.FindFirstValue(ClaimTypes.Name) ?? "Thu Ngân";
-        var result = await _orchestrationService.ProcessOrderCheckoutAsync(request, username);
+        if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
+        {
+            var resolvedCustomerId = await ResolveCurrentCustomerIdAsync(cancellationToken);
+            if (!resolvedCustomerId.HasValue)
+            {
+                return StatusCode(403, ApiResponse<OrderDto>.Fail("Không xác định được hồ sơ khách hàng hợp lệ."));
+            }
+            request.CustomerId = resolvedCustomerId.Value;
+        }
+
+        var username = User.FindFirstValue(ClaimTypes.Name)
+            ?? User.FindFirstValue("username")
+            ?? "Thu Ngân";
+
+        var result = await _orchestrationService.ProcessOrderCheckoutAsync(request, username, cancellationToken);
 
         if (!result.Success)
         {
@@ -216,10 +244,15 @@ public class OrdersController : ControllerBase
         return Ok(result);
     }
 
-    [HttpPost("{id}/cancel")]
-    public async Task<ActionResult<ApiResponse<bool>>> CancelOrder(Guid id, [FromBody] CancelOrderRequestDto request)
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier)]
+    [HttpPost("{id:guid}/cancel")]
+    public async Task<ActionResult<ApiResponse<bool>>> CancelOrder(
+        Guid id,
+        [FromBody] CancelOrderRequestDto? request,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _orchestrationService.CancelOrderAsync(id, request.Reason);
+        var reason = string.IsNullOrWhiteSpace(request?.Reason) ? "Khách hàng yêu cầu hủy đơn" : request.Reason;
+        var result = await _orchestrationService.CancelOrderAsync(id, reason, cancellationToken);
         if (!result.Success)
         {
             return BadRequest(result);
@@ -234,7 +267,8 @@ public class OrdersController : ControllerBase
     public async Task<ActionResult<ApiResponse<List<RevenueStatDto>>>> GetRevenueStats(
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
-        [FromQuery] string groupBy = "day")
+        [FromQuery] string groupBy = "day",
+        CancellationToken cancellationToken = default)
     {
         if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
         {
@@ -249,7 +283,7 @@ public class OrdersController : ControllerBase
 
         var validOrders = await BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc)
             .Select(o => new { o.CreatedAt, o.SubTotal, o.DiscountAmount, o.TotalAmount })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var grouped = validOrders
             .GroupBy(o => FormatPeriod(o.CreatedAt, mode))
@@ -273,7 +307,8 @@ public class OrdersController : ControllerBase
     public async Task<ActionResult<ApiResponse<List<BestSellingStatDto>>>> GetBestSellingStats(
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
-        [FromQuery] int top = 20)
+        [FromQuery] int top = 20,
+        CancellationToken cancellationToken = default)
     {
         if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
         {
@@ -298,7 +333,7 @@ public class OrdersController : ControllerBase
             .OrderByDescending(x => x.QuantitySold)
             .ThenByDescending(x => x.Revenue)
             .Take(limit)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Ok(ApiResponse<List<BestSellingStatDto>>.Ok(items));
     }
@@ -308,7 +343,8 @@ public class OrdersController : ControllerBase
     [HttpGet("stats/customers")]
     public async Task<ActionResult<ApiResponse<CustomerOrderStatsResponseDto>>> GetCustomerStats(
         [FromQuery] DateTime? fromDate = null,
-        [FromQuery] DateTime? toDate = null)
+        [FromQuery] DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
     {
         if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
         {
@@ -316,7 +352,7 @@ public class OrdersController : ControllerBase
         }
 
         var validOrders = BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc);
-        var walkInCount = await validOrders.CountAsync(o => !o.CustomerId.HasValue || o.CustomerId.Value <= 0);
+        var walkInCount = await validOrders.CountAsync(o => !o.CustomerId.HasValue || o.CustomerId.Value <= 0, cancellationToken);
 
         var customers = await validOrders
             .Where(o => o.CustomerId.HasValue && o.CustomerId.Value > 0)
@@ -328,7 +364,7 @@ public class OrdersController : ControllerBase
                 TotalPaid = g.Sum(x => x.TotalAmount)
             })
             .OrderByDescending(x => x.TotalPaid)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Ok(ApiResponse<CustomerOrderStatsResponseDto>.Ok(new CustomerOrderStatsResponseDto
         {
@@ -365,7 +401,7 @@ public class OrdersController : ControllerBase
         _ => utcDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
     };
 
-    private async Task<int?> ResolveCurrentCustomerIdAsync()
+    private async Task<int?> ResolveCurrentCustomerIdAsync(CancellationToken cancellationToken = default)
     {
         var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!Guid.TryParse(userIdValue, out var userId))
@@ -376,15 +412,17 @@ public class OrdersController : ControllerBase
         try
         {
             var customerServiceUrl = _config["Services:CustomerServiceUrl"] ?? "http://localhost:5006";
-            var client = _httpClientFactory.CreateClient();
+            var client = _httpClientFactory.CreateClient(HttpClientName);
             var internalKey = _config["InternalApi:Key"];
             if (!string.IsNullOrWhiteSpace(internalKey))
             {
+                client.DefaultRequestHeaders.Remove(InternalOrRolesAttribute.HeaderName);
                 client.DefaultRequestHeaders.Add(InternalOrRolesAttribute.HeaderName, internalKey);
             }
 
             var res = await client.GetFromJsonAsync<ApiResponse<CustomerLookupTempDto>>(
-                $"{customerServiceUrl}/api/customers/by-user/{userId}");
+                $"{customerServiceUrl}/api/customers/by-user/{userId}",
+                cancellationToken);
             return res is { Success: true, Data: not null } ? res.Data.Id : null;
         }
         catch
