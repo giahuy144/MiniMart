@@ -12,9 +12,11 @@ import { EmptyStateComponent } from '../../../shared/components/empty-state/empt
 import { ToastService } from '../../../core/services/toast.service';
 import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../core/services/backoffice-data.service';
 import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
 import { forkJoin } from 'rxjs';
 
 interface DemoMember {
+  id?: number;
   phone: string;
   name: string;
   tier: string;
@@ -79,14 +81,16 @@ export class PosCheckoutComponent implements AfterViewInit {
     'Tất cả',
     ...Array.from(new Set(this.catalog().map((p) => p.category))),
   ]);
-  readonly demoMembers = computed<DemoMember[]>(() =>
-    this.store.customers().filter((c: BackCustomer) => c.active).map((c: BackCustomer) => ({
+  readonly apiMembers = signal<DemoMember[]>([]);
+  readonly demoMembers = computed<DemoMember[]>(() => {
+    if (!this.isDemoMode) return this.apiMembers();
+    return this.store.customers().filter((c: BackCustomer) => c.active).map((c: BackCustomer) => ({
       phone: c.phone,
       name: c.name,
       tier: c.tier,
       discountRate: c.discountRate,
-    })),
-  );
+    }));
+  });
 
   readonly barcodeQuery = signal('');
   readonly selectedCategory = signal('Tất cả');
@@ -156,10 +160,42 @@ export class PosCheckoutComponent implements AfterViewInit {
     private readonly toast: ToastService,
     private readonly store: BackofficeDataService,
     private readonly productApi: ProductApiService,
+    private readonly customerApi: CustomerApiService,
   ) {
     if (!this.isDemoMode) {
       this.loadCatalogFromApi();
+      this.loadMembersFromApi();
     }
+  }
+
+  private loadMembersFromApi(): void {
+    this.customerApi.getCustomers({ page: 1, pageSize: 100, isActive: true }).subscribe({
+      next: (res) => {
+        const list = (res.data ?? [])
+          .filter((c: CustomerApiDto) => c.isActive)
+          .map((c: CustomerApiDto) => this.mapApiMember(c));
+        this.apiMembers.set(list);
+      },
+      error: (err) => {
+        const msg = err?.status === 401
+          ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+          : err?.status === 403
+            ? 'Bạn không có quyền tải danh sách khách hàng.'
+            : 'Không thể tải danh sách khách hàng thành viên.';
+        this.toast.show(msg, 'danger');
+      },
+    });
+  }
+
+  private mapApiMember(c: CustomerApiDto): DemoMember {
+    const tierMeta = mapCustomerTierMeta(c.tier);
+    return {
+      id: c.id,
+      phone: c.phoneNumber ?? '',
+      name: c.fullName,
+      tier: tierMeta.label,
+      discountRate: tierMeta.discountRate,
+    };
   }
 
   private loadCatalogFromApi(): void {
@@ -311,6 +347,41 @@ export class PosCheckoutComponent implements AfterViewInit {
       this.customerLookupMsg.set('Vui lòng nhập số điện thoại.');
       return;
     }
+
+    if (!this.isDemoMode) {
+      this.customerLookupMsg.set('Đang tìm kiếm thành viên...');
+      this.customerApi.getByPhone(normalized).subscribe({
+        next: (res) => {
+          const dto = res.data;
+          if (!dto || !dto.isActive) {
+            this.matchedCustomer.set(null);
+            this.customerLookupMsg.set('Chưa tìm thấy thành viên đang hoạt động với SĐT này.');
+            return;
+          }
+          const found = this.mapApiMember(dto);
+          this.matchedCustomer.set(found);
+          this.customerLookupMsg.set('');
+          this.toast.show(`Đã chọn thành viên: ${found.name}`, 'success');
+          if (this.activeModal() === 'customer') this.closeModal();
+        },
+        error: (err) => {
+          this.matchedCustomer.set(null);
+          if (err?.status === 404) {
+            this.customerLookupMsg.set('Chưa tìm thấy thành viên với SĐT này.');
+            return;
+          }
+          const msg = err?.status === 401
+            ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+            : err?.status === 403
+              ? 'Bạn không có quyền tra cứu khách hàng.'
+              : 'Không thể tra cứu khách hàng lúc này.';
+          this.customerLookupMsg.set(msg);
+          this.toast.show(msg, 'danger');
+        },
+      });
+      return;
+    }
+
     const found = this.demoMembers().find((m) => m.phone === normalized) ?? null;
     this.matchedCustomer.set(found);
     if (found) {
@@ -421,7 +492,7 @@ export class PosCheckoutComponent implements AfterViewInit {
     setTimeout(() => {
       this.store.addOrder({ ...receipt, status: 'Hoàn thành' });
       const activeCust = this.matchedCustomer();
-      if (activeCust) {
+      if (this.isDemoMode && activeCust) {
         const record = this.store.findCustomerByPhone(activeCust.phone);
         if (record) {
           this.store.updateCustomer(record.id, {

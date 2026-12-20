@@ -26,8 +26,16 @@ Thay vì optimistic concurrency bằng `Version`:
 
 ### Các lệch còn lại của DB dev cũ so với model (KHÔNG tự sửa DB)
 1. `Customers.PhoneNumber` có thể đang là `NOT NULL` → `POST /api/customers` không gửi `phoneNumber` bị lỗi ở tầng DB (khi test thực tế không tạo được bản ghi `noPhone`). Đề xuất: luôn gửi SĐT từ form khách hàng hoặc tự `ALTER TABLE Customers MODIFY PhoneNumber VARCHAR(20) NULL;`.
+   - **Đã kiểm chứng luồng Customer tự tạo hồ sơ**: đăng ký tài khoản mới `testcust_162756@example.com` (`userId = 92f2febc-3eba-4c29-9713-1907c772dc5a`) → `GET /api/customers/me` trả **HTTP 500** (`"An error occurred while saving the entity changes"`). Nguyên nhân tại `CustomerManagementService.GetOrCreateMeAsync` (dòng 109): gán `PhoneNumber = null`, khi `SaveChangesAsync()` thất bại thì `catch (DbUpdateException)` không tìm thấy bản ghi đã tồn tại nên `throw;`.
+   - **2 phương án đề xuất (chưa tự áp dụng)**:
+     1. *(Sửa DB dev do bạn tự chạy)*: sau khi backup, chạy `ALTER TABLE Customers MODIFY PhoneNumber VARCHAR(20) NULL;` để khớp model hiện tại.
+     2. *(Sửa code, giữ nguyên DB)*: trong `GetOrCreateMeAsync`, gán `PhoneNumber = ""` (hoặc lấy claim SĐT nếu có) thay vì `null`; lưu ý nếu DB cũ có `UNIQUE INDEX` trên `PhoneNumber` thì `""` sẽ bị trùng giữa nhiều khách chưa có SĐT.
 2. `Customers.UserId` có thể chưa có `UNIQUE INDEX` → rủi ro tạo trùng 2 hồ sơ nếu 2 request `/me` tới cùng lúc.
 3. `PointHistories` có thể chưa có `UNIQUE INDEX (CustomerId, ReferenceId, TransactionType)` → đã được giảm thiểu bằng kiểm tra idempotency trong cùng transaction ở code (cấu hình index trong `CustomerDbContext` vẫn giữ nguyên cho DB mới).
+4. **Hạn chế đã biết — Chưa khoá dòng `SELECT ... FOR UPDATE` trong `add`/`redeem`/`rollback`**:
+   - Nếu hai request trùng `ReferenceId` đến **cùng một mili-giây** trên DB cũ không có `UNIQUE INDEX (CustomerId, ReferenceId, TransactionType)`, cả hai transaction đều có thể đọc thấy chưa có lịch sử và cùng chèn bản ghi.
+   - Chưa thêm `SELECT * FROM Customers WHERE Id = {id} FOR UPDATE` vì unit test hiện dùng EF InMemory (không kiểm chứng được hành vi khoá dòng thật của MySQL và phụ thuộc cú pháp provider).
+   - **Khuyến nghị dài hạn**: thêm `UNIQUE INDEX (CustomerId, ReferenceId, TransactionType)` trên DB hoặc bổ sung integration test MySQL thật rồi mới thêm `FOR UPDATE` ở đầu transaction.
 
 ---
 

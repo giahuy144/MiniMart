@@ -24,7 +24,13 @@
     </div>
   </div>
 
-  @if (pagedCustomers().length > 0) {
+  @if (loading()) {
+    <app-empty-state icon="users" title="Đang tải danh sách khách hàng..." description="Vui lòng chờ trong giây lát." />
+  } @else if (loadError()) {
+    <app-empty-state icon="alert" title="Không tải được dữ liệu" [description]="loadError()">
+      <button type="button" class="bo-btn-secondary" (click)="loadFromApi()">Thử lại</button>
+    </app-empty-state>
+  } @else if (pagedCustomers().length > 0) {
     <div class="bo-table-wrap">
       <table class="bo-table">
         <thead>
@@ -41,18 +47,28 @@
           @for (c of pagedCustomers(); track c.id) {
             <tr>
               <td><strong>{{ c.name }}</strong></td>
-              <td>{{ c.phone }}</td>
-              <td><app-badge [variant]="c.discountRate >= 0.05 ? 'warning' : 'success'">{{ c.tier }}</app-badge></td>
+              <td>{{ c.phone || '—' }}</td>
+              <td>
+                <app-badge [variant]="!c.active ? 'neutral' : c.discountRate >= 0.05 ? 'warning' : 'success'">
+                  {{ !c.active ? 'Ngưng hoạt động' : c.tier }}
+                </app-badge>
+              </td>
               <td class="num">{{ c.points.toLocaleString('vi-VN') }} điểm</td>
               <td class="num total-cell">{{ money(c.totalSpent) }}</td>
               <td class="num">
                 <div class="row-actions">
-                  <button type="button" class="bo-btn-secondary btn-sm" (click)="selectedCustomer.set(c)">Hồ sơ</button>
+                  <button type="button" class="bo-btn-secondary btn-sm" (click)="openProfile(c)">Hồ sơ</button>
                   @if (isAdmin()) {
                     <button type="button" class="bo-btn-icon btn-sm-icon" (click)="openEdit(c)" aria-label="Sửa khách hàng">
                       <app-icon name="settings" [size]="16" />
                     </button>
-                    <button type="button" class="bo-btn-icon btn-sm-icon btn-del" (click)="deleteCustomer(c.id)" aria-label="Xóa khách hàng">
+                    <button
+                      type="button"
+                      class="bo-btn-icon btn-sm-icon btn-del"
+                      (click)="deleteCustomer(c.id)"
+                      [title]="isDemoMode ? 'Xóa khách hàng' : (c.active ? 'Ngưng hoạt động khách hàng' : 'Kích hoạt lại khách hàng')"
+                      [attr.aria-label]="isDemoMode ? 'Xóa khách hàng' : (c.active ? 'Ngưng hoạt động khách hàng' : 'Kích hoạt lại khách hàng')"
+                    >
                       <app-icon name="trash" [size]="16" />
                     </button>
                   }
@@ -64,11 +80,11 @@
       </table>
     </div>
     <div class="bo-pager">
-      <app-pagination [total]="filteredCustomers().length" [page]="page()" [pageSize]="pageSize" (pageChange)="page.set($event)" />
+      <app-pagination [total]="totalCount()" [page]="page()" [pageSize]="pageSize" (pageChange)="onPageChange($event)" />
     </div>
   } @else {
     <app-empty-state icon="users" title="Không tìm thấy khách hàng" description="Thử từ khóa khác hoặc thêm khách hàng mới.">
-      <button type="button" class="bo-btn-secondary" (click)="searchQuery.set('')">Xóa tìm kiếm</button>
+      <button type="button" class="bo-btn-secondary" (click)="onSearch('')">Xóa tìm kiếm</button>
     </app-empty-state>
   }
 </div>
@@ -77,14 +93,16 @@
 <app-modal [open]="!!selectedCustomer()" title="Hồ sơ khách hàng" (closed)="selectedCustomer.set(null)">
   @if (selectedCustomer(); as c) {
     <h3 class="prof-name">{{ c.name }}</h3>
-    <p class="prof-phone">{{ c.phone }}</p>
+    <p class="prof-phone">{{ c.phone || '—' }}</p>
     <div class="prof-tier-box">
       <span>{{ c.tier }}</span>
       <strong>{{ c.points.toLocaleString('vi-VN') }} điểm</strong>
     </div>
     <p class="prof-spent">Tổng chi tiêu: <strong>{{ money(c.totalSpent) }}</strong></p>
-    <h4 class="prof-sub">Lịch sử đơn hàng (từ POS)</h4>
-    @if (customerOrders().length > 0) {
+    <h4 class="prof-sub">{{ isDemoMode ? 'Lịch sử đơn hàng (từ POS)' : 'Lịch sử đơn hàng' }}</h4>
+    @if (ordersLoading()) {
+      <p class="prof-empty">Đang tải lịch sử đơn hàng...</p>
+    } @else if (customerOrders().length > 0) {
       <div class="prof-orders">
         @for (o of customerOrders(); track o.id) {
           <div class="prof-order-row">
@@ -94,7 +112,7 @@
         }
       </div>
     } @else {
-      <p class="prof-empty">Chưa có đơn hàng nào được ghi nhận trong phiên này.</p>
+      <p class="prof-empty">Chưa có đơn hàng nào được ghi nhận.</p>
     }
   }
 </app-modal>
@@ -111,22 +129,31 @@
     <label class="form-label">Số điện thoại *
       <input name="cPhone" class="bo-field" [ngModel]="form().phone" (ngModelChange)="updateField('phone', $event)" placeholder="0901234567" required />
     </label>
-    <label class="form-label">Hạng thành viên
-      <select name="cTier" class="bo-field" [ngModel]="form().tier" (ngModelChange)="updateField('tier', $event)">
-        <option value="Thành viên">Thành viên (0%)</option>
-        <option value="Hạng Bạc (-2%)">Hạng Bạc (-2%)</option>
-        <option value="Hạng Vàng (-5%)">Hạng Vàng (-5%)</option>
-        <option value="Kim cương (-8%)">Kim cương (-8%)</option>
-      </select>
-    </label>
-    @if (editingId()) {
-      <label class="form-label">Điểm tích lũy
-        <input name="cPoints" type="number" min="0" class="bo-field" [ngModel]="form().points" (ngModelChange)="updateField('points', $event)" />
+    @if (isDemoMode) {
+      <label class="form-label">Hạng thành viên
+        <select name="cTier" class="bo-field" [ngModel]="form().tier" (ngModelChange)="updateField('tier', $event)">
+          <option value="Thành viên">Thành viên (0%)</option>
+          <option value="Hạng Bạc (-2%)">Hạng Bạc (-2%)</option>
+          <option value="Hạng Vàng (-5%)">Hạng Vàng (-5%)</option>
+          <option value="Kim cương (-8%)">Kim cương (-8%)</option>
+        </select>
+      </label>
+      @if (editingId()) {
+        <label class="form-label">Điểm tích lũy
+          <input name="cPoints" type="number" min="0" class="bo-field" [ngModel]="form().points" (ngModelChange)="updateField('points', $event)" />
+        </label>
+      }
+    } @else {
+      <label class="form-label">Email
+        <input name="cEmail" type="email" class="bo-field" [ngModel]="form().email" (ngModelChange)="updateField('email', $event)" placeholder="khach@example.com" />
+      </label>
+      <label class="form-label">Địa chỉ
+        <input name="cAddress" class="bo-field" [ngModel]="form().address" (ngModelChange)="updateField('address', $event)" placeholder="Địa chỉ liên hệ" />
       </label>
     }
     <div class="form-actions">
       <button type="button" class="bo-btn-secondary" (click)="formOpen.set(false)">Hủy</button>
-      <button type="submit" class="bo-btn-primary">Lưu thay đổi</button>
+      <button type="submit" class="bo-btn-primary" [disabled]="saving()">{{ saving() ? 'Đang lưu...' : 'Lưu thay đổi' }}</button>
     </div>
   </form>
 </app-modal>
