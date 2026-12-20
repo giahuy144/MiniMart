@@ -164,3 +164,32 @@
 3. **Ảnh sản phẩm**: Giữ `imageUrl` nếu sản phẩm có ảnh thật, fallback sang `app-pack-illustration` (SVG) giống bản React cho sản phẩm mẫu.
 
 Vui lòng xác nhận **duyệt kế hoạch** (và góp ý nếu muốn đổi phương án ở mục 8) để tôi bắt đầu **Bước 2**.
+
+---
+
+## 9. Bảng đối chiếu Pixel-Parity: Shell & Dashboard (`/reports`)
+
+> **Phương pháp**: Chạy song song `frontend-react` (`http://localhost:5173`) và `frontend` Angular (`http://localhost:4200`), chụp ảnh bằng Chrome headless CDP cùng role `Admin`, theme `forest`, tại 7 độ rộng `1920`, `1600`, `1366`, `1199`, `1000`, `760`, `480` (lưu tại `docs/ui-parity/react-dashboard-*.png` và `docs/ui-parity/angular-reports-*.png`).
+
+| Khu vực | Bản React (`frontend-react`) | Bản Angular (trước pass sửa) | Bản Angular (sau pass sửa) | Trạng thái |
+|---|---|---|---|---|
+| **Sidebar width** | `228px` / `82px` (`<=1199`) / `64px` (`<=760`) | `228px` / `82px` / `64px` | `228px` / `82px` / `64px` | Khớp pixel |
+| **Brand `MiniMart`** | `25px`, `weight: 700`, `tracking: -1px` | `24px`, `-0.8px` | `25px`, `weight: 700`, `tracking: -1px` | Khớp pixel |
+| **Branch box** | `margin: 12px 16px 24px`, `gap: 12px`, `MiniMart Quy Nhơn` xuống 2 dòng | `margin: 4px 16px 22px`, bị cắt `...` | `margin: 12px 16px 24px`, xuống 2 dòng | Khớp pixel |
+| **Nav label** | `11px`, `tracking: 1.7px`, `pb-3` | `tracking: 1.5px` | `11px`, `tracking: 1.7px`, `pb-3` | Khớp pixel |
+| **Nav item** | `min-h: 48px`, `Bán hàng tại quầy` xuống 2 dòng; `Tổng quan` + icon `grid` | `46px`, bị cắt `...`; nhãn dài `Tổng quan & Báo cáo` | `48px`, xuống 2 dòng; nhãn `Tổng quan` + icon `grid` | Khớp pixel |
+| **Sidebar bottom (`<=1199px`)** | Ẩn toàn bộ (cả nút Trợ giúp & version dot) | Vẫn hiện icon `?` và dot xanh | Ẩn toàn bộ `.bo-sidebar-bottom` ở `<=1199px` | Khớp pixel |
+| **Header** | `h: 76px`, `px-8` (`32px`) / `px-6` (`24px` `<1024px`) / `8px 12px` (`<=760px`) | `px: 28px` | `h: 76px`, `32px` / `24px` / `8px 12px` | Khớp pixel |
+| **Bộ chọn 4 theme** | `hidden lg:flex` (`>=1024px` hiện, `<1024px` ẩn), `gap: 8px`, nút `28×36px` | Bị ẩn sớm ở `<=1199px`, `gap: 4px`, nút `30×36px` | `1023: none`, `1024: flex`, `1199: flex`, `gap: 8px`, `28×36px` | Khớp pixel |
+| **Divider header** | `hidden sm:block` (`>=640px`) | Ẩn ở `<=760px` | Ẩn ở `<=639px` | Khớp pixel |
+| **Footer** | `font-size: 10px`, `padding: 16px 0 0` (`h: 32px`) | `11px`, `padding: 16px 0 20px` (`h: 58px`) | `10px`, `padding: 16px 0 0` | Khớp pixel |
+| **Heading `h1`** | `Tổng quan`, `25px/600`, `126×38px` (`line-height: 1.5`) | `254×31px` (`line-height: 1.25`) | `Tổng quan`, `25px/600`, `126×38px` | Khớp pixel |
+| **KPI Grid** | `xl:4` (`>=1280`), `sm:2` (`640–1279`), `1` (`<640`) | `<=1199` / `<=600` | `>=1280: 4`, `640–1279: 2`, `<640: 1` | Khớp pixel |
+| **KPI Card** | Label `14px/400` + icon `20px`, value `30px/600`, `mt-5` (`20px`), màu `#202a24` | Label `13px/500`, icon `18px`, value `28px`, đổi màu xanh/vàng/xanh dương | Label `14px/400` + icon `20px`, value `30px/600`, `mt-5`, màu `#202a24` | Khớp pixel |
+| **Chart & Ops Grid** | `xl: 1.6fr 1fr`, `gap: 20px`, thumb tồn kho `56×56px`, `py-4` | `<=1199`, thumb `54×54px`, `py-3.5` | `>=1280: 1.6fr 1fr`, `gap: 20px`, thumb `56×56px`, `py-4` | Khớp pixel |
+
+### Khác biệt có chủ đích (giữ nguyên theo quyết định đã duyệt)
+1. Menu sidebar chỉ hiện 4 mục đã có route/API thật (`Tổng quan`, `Bán hàng tại quầy`, `Sản phẩm`, `Quản lý kho`); ẩn 3 mục chưa có API (`Khuyến mãi`, `Khách hàng`, `Đơn hàng`).
+2. Giữ nguyên dữ liệu và tính năng Angular ở `/reports`: chuyển kỳ `Hôm nay / 7 ngày / 30 ngày`, donut cơ cấu thanh toán SVG, Top mặt hàng bán chạy, bảng Đơn hàng gần đây, nút `Xuất báo cáo CSV`.
+3. Giữ nguyên nút Đăng xuất thật trên header (không thay bằng modal đổi role demo) và widget `<app-chatbot />`.
+

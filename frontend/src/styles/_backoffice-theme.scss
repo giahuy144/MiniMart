@@ -338,10 +338,10 @@
 
 .bo-brand-text strong {
   display: block;
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 700;
   line-height: 1.05;
-  letter-spacing: -0.8px;
+  letter-spacing: -1px;
 }
 
 .bo-brand-text strong span {
@@ -353,7 +353,7 @@
   margin-top: 2px;
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.9px;
+  letter-spacing: 1px;
   white-space: nowrap;
   color: var(--text-secondary);
 }
@@ -361,8 +361,8 @@
 .bo-branch {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 4px 16px 22px;
+  gap: 12px;
+  margin: 12px 16px 24px;
   padding: 12px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
@@ -382,10 +382,8 @@
 .bo-branch-name {
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.35;
   color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .bo-branch-sub {
@@ -399,7 +397,7 @@
   padding: 0 24px 12px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.7px;
   color: var(--text-secondary);
 }
 
@@ -414,7 +412,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 46px;
+  min-height: 48px;
   padding: 0 14px;
   border: none;
   border-radius: 8px;
@@ -441,9 +439,7 @@
 
 .bo-nav-text {
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
 
 .bo-nav-badge {
@@ -457,11 +453,11 @@
 
 .bo-sidebar-bottom {
   margin-top: auto;
-  padding: 24px 16px 16px;
+  padding: 32px 16px 16px;
 }
 
 .bo-greeting {
-  margin-bottom: 16px;
+  margin-bottom: 20px;
   padding: 16px;
   border-radius: 12px;
   border: 1px solid var(--color-primary-border);
@@ -542,16 +538,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 28px;
+  padding: 0 32px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-surface);
 }
 
-.bo-header-left,
+.bo-header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
 .bo-header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 20px;
   min-width: 0;
 }
 
@@ -576,14 +578,14 @@
 .bo-theme-picker {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
 
 .bo-theme-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
+  width: 28px;
   height: 36px;
   border: none;
   background: transparent;
@@ -619,7 +621,7 @@
 
 .bo-notify-dot {
   position: absolute;
-  top: 9px;
+  top: 8px;
   right: 10px;
   width: 6px;
   height: 6px;
@@ -685,10 +687,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 28px;
-  padding: 16px 0 20px;
+  margin: 24px 28px 16px;
+  padding: 16px 0 0;
   border-top: 1px solid var(--border-color);
-  font-size: 11px;
+  font-size: 10px;
   color: var(--text-secondary);
 }
 
@@ -763,16 +765,30 @@
   .bo-sidebar { width: var(--sidebar-width-collapsed, 82px); }
   .bo-workspace, .bo-workspace-collapsed { margin-left: var(--sidebar-width-collapsed, 82px); }
   .bo-brand-text, .bo-branch, .bo-nav-label, .bo-nav-text, .bo-nav-badge,
-  .bo-greeting, .bo-help-btn span, .bo-version span:last-child, .bo-theme-picker { display: none; }
+  .bo-sidebar-bottom { display: none; }
   .bo-brand { padding: 0 20px; }
-  .bo-nav { padding-top: 8px; }
+  .bo-nav { padding-top: 25px; }
   .bo-nav-item { justify-content: center; padding: 0; }
+}
+@media (max-width: 1023px) {
+  .bo-header { padding: 0 24px; }
+  .bo-header-right { gap: 12px; }
+  .bo-theme-picker { display: none; }
+  .bo-main { padding: 24px 16px 16px; }
+}
+@media (max-width: 767px) {
+  .bo-breadcrumb-root, .bo-breadcrumb-sep { display: none; }
 }
 @media (max-width: 760px) {
   .bo-sidebar { width: 64px; }
   .bo-workspace, .bo-workspace-collapsed { margin-left: 64px; }
-  .bo-brand, .bo-header { padding: 0 12px; }
-  .bo-breadcrumb-root, .bo-breadcrumb-sep, .bo-header-divider, .bo-user-meta { display: none; }
-  .bo-main { padding: 16px 12px; }
-  .bo-footer { margin: 0 12px; }
+  .bo-brand { padding: 0 12px; }
+  .bo-nav { padding: 25px 6px 0; }
+  .bo-nav-item { padding: 0 12px 0 16px; }
+  .bo-header { padding: 0 12px 0 8px; }
+  .bo-header-left { gap: 4px; }
+  .bo-footer { margin: 24px 16px 0; }
+}
+@media (max-width: 639px) {
+  .bo-header-divider, .bo-user-meta { display: none; }
 }

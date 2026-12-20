@@ -2,7 +2,7 @@
   <div class="dash-header">
     <div>
       <div class="dash-title-row">
-        <h1 class="dash-title">Tổng quan & Báo cáo</h1>
+        <h1 class="dash-title">Tổng quan</h1>
         @if (isDemoMode) {
           <app-badge variant="warning">Dữ liệu demo</app-badge>
         }
@@ -43,7 +43,7 @@
         <article class="bo-panel kpi-card">
           <div class="kpi-top">
             <span class="kpi-label">{{ kpi.label }}</span>
-            <app-icon class="kpi-icon" [name]="kpiIcons[i] || 'chart'" [size]="18" />
+            <app-icon class="kpi-icon" [name]="kpiIcons[i] || 'chart'" [size]="20" />
           </div>
           <strong class="kpi-val" [class]="'kpi-val tone-' + kpi.tone">{{ kpi.value }}</strong>
           <p class="kpi-trend" [class.negative]="!kpi.positive">{{ kpi.trend }}</p>

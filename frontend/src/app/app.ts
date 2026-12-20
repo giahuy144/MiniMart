@@ -47,7 +47,7 @@ export class App {
 
   // Chỉ hiển thị các mục đã có route/API thật theo quyết định đã duyệt.
   readonly navItems: NavItem[] = [
-    { path: '/reports', label: 'Tổng quan & Báo cáo', icon: 'chart', roles: ['Admin'] },
+    { path: '/reports', label: 'Tổng quan', icon: 'grid', roles: ['Admin'] },
     { path: '/pos', label: 'Bán hàng tại quầy', icon: 'cart', roles: ['Admin', 'Cashier'], badge: 'POS' },
     { path: '/products', label: 'Sản phẩm', icon: 'box', roles: ['Admin', 'Cashier'] },
     { path: '/inventory', label: 'Quản lý kho', icon: 'warehouse', roles: ['Admin', 'Stockkeeper'] },
