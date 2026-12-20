@@ -191,7 +191,7 @@
           <p class="box-sub">Giao dịch phát sinh mới nhất</p>
         </div>
       </div>
-      @if (recentOrders.length > 0) {
+      @if (displayRecentOrders().length > 0) {
         <div class="bo-table-wrap recent-table-wrap">
           <table class="bo-table">
             <thead>
@@ -205,7 +205,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (o of recentOrders; track o.code) {
+              @for (o of displayRecentOrders(); track o.code) {
                 <tr>
                   <td class="code-cell">#{{ o.code }}</td>
                   <td>{{ o.time }}</td>

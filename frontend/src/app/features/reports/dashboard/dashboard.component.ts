@@ -9,6 +9,7 @@ import { EmptyStateComponent } from '../../../shared/components/empty-state/empt
 import { LoadingComponent } from '../../../shared/components/loading/loading.component';
 import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
 import { ToastService } from '../../../core/services/toast.service';
+import { BackofficeDataService } from '../../../core/services/backoffice-data.service';
 
 type ReportRange = 'today' | '7d' | '30d';
 
@@ -126,7 +127,25 @@ export class DashboardComponent {
   readonly exportMsg = signal('');
   readonly kpiIcons = ['cash', 'receipt', 'tag', 'users'];
 
-  constructor(private readonly toast: ToastService) {}
+  constructor(
+    private readonly toast: ToastService,
+    private readonly store: BackofficeDataService,
+  ) {}
+
+  readonly displayRecentOrders = computed<RecentOrderRow[]>(() => {
+    const posOrders = this.store.orders();
+    if (posOrders.length > 0) {
+      return posOrders.slice(0, 6).map((o) => ({
+        code: o.id,
+        time: o.createdAt,
+        customer: o.customer,
+        method: o.paymentLabel,
+        status: o.status === 'Hoàn thành' ? 'Hoàn thành' : 'Đang giao',
+        total: o.total,
+      }));
+    }
+    return this.recentOrders;
+  });
 
   readonly kpis = computed(() => FIXED_KPI[this.range()]);
   readonly revenueSeries = computed(() => FIXED_SERIES[this.range()]);

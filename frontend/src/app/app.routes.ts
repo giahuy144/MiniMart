@@ -57,5 +57,13 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/reports/dashboard/dashboard.component').then((m) => m.DashboardComponent),
   },
+  {
+    path: 'back-orders',
+    canActivate: [authGuard, roleGuard], data: { roles: ['Admin', 'Cashier'] },
+    loadComponent: () =>
+      import('./features/backoffice-orders/backoffice-orders.component').then(
+        (m) => m.BackofficeOrdersComponent,
+      ),
+  },
   { path: '**', redirectTo: '' },
 ];

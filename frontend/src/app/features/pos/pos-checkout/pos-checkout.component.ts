@@ -10,6 +10,7 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
 import { BadgeComponent } from '../../../shared/components/badge/badge.component';
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ToastService } from '../../../core/services/toast.service';
+import { BackofficeDataService } from '../../../core/services/backoffice-data.service';
 
 interface DemoMember {
   phone: string;
@@ -132,6 +133,7 @@ export class PosCheckoutComponent implements AfterViewInit {
   constructor(
     readonly cart: CartService,
     private readonly toast: ToastService,
+    private readonly store: BackofficeDataService,
   ) {}
 
   ngAfterViewInit(): void {
@@ -319,7 +321,7 @@ export class PosCheckoutComponent implements AfterViewInit {
 
     const method = this.paymentMethod();
     const receipt: PosReceipt = {
-      id: `DH${String(this.sessionReceipts().length + 1).padStart(5, '0')}`,
+      id: this.store.nextOrderCode(),
       createdAt: new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
       customer: this.matchedCustomer()?.name ?? 'Khách lẻ',
       paymentLabel: this.paymentLabel(method),
@@ -337,6 +339,7 @@ export class PosCheckoutComponent implements AfterViewInit {
     };
 
     setTimeout(() => {
+      this.store.addOrder({ ...receipt, status: 'Hoàn thành' });
       this.sessionReceipts.update((list) => [receipt, ...list]);
       this.currentReceipt.set(receipt);
       this.cart.clearPos();

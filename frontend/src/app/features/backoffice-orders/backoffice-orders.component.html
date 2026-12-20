@@ -1,0 +1,123 @@
+<div class="bo-page">
+  <div class="bo-page-head">
+    <div>
+      <h1 class="bo-page-title">Đơn hàng</h1>
+      <p class="bo-page-sub">Theo dõi đơn hàng phát sinh từ quầy bán hàng POS và in lại hóa đơn.</p>
+    </div>
+  </div>
+
+  <div class="bo-note-bar">
+    Đơn hàng được đồng bộ trực tiếp từ quầy POS và lưu trong trình duyệt (<code>minimart_back_orders</code>).
+  </div>
+
+  <div class="bo-filters">
+    <div class="bo-search-wrap">
+      <app-icon class="bo-search-icon" name="search" [size]="18" />
+      <input
+        type="text"
+        class="bo-field bo-search-input"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="onSearch($event)"
+        placeholder="Tìm mã đơn hàng hoặc tên khách hàng..."
+        aria-label="Tìm đơn hàng"
+      />
+    </div>
+    <select class="bo-field bo-filter-select" [ngModel]="paymentFilter()" (ngModelChange)="paymentFilter.set($event); page.set(1)" aria-label="Lọc phương thức thanh toán">
+      <option value="all">Tất cả thanh toán</option>
+      <option value="Tiền mặt">Tiền mặt</option>
+      <option value="Chuyển khoản">Chuyển khoản</option>
+      <option value="Thẻ">Thẻ</option>
+    </select>
+    <select class="bo-field bo-filter-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1)" aria-label="Lọc trạng thái đơn hàng">
+      <option value="all">Tất cả trạng thái</option>
+      <option value="Hoàn thành">Hoàn thành</option>
+      <option value="Đang xử lý">Đang xử lý</option>
+      <option value="Đã hủy">Đã hủy</option>
+    </select>
+  </div>
+
+  @if (pagedOrders().length > 0) {
+    <div class="bo-table-wrap">
+      <table class="bo-table">
+        <thead>
+          <tr>
+            <th>Mã đơn hàng</th>
+            <th>Thời gian</th>
+            <th>Khách hàng</th>
+            <th>Thanh toán</th>
+            <th class="num">Tổng tiền</th>
+            <th>Trạng thái</th>
+            <th class="num"></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (o of pagedOrders(); track o.id) {
+            <tr>
+              <td class="code-cell">#{{ o.id }}</td>
+              <td>{{ o.createdAt }}</td>
+              <td>{{ o.customer }}</td>
+              <td>{{ o.paymentLabel }}</td>
+              <td class="num total-cell">{{ money(o.total) }}</td>
+              <td>
+                <app-badge [variant]="o.status === 'Hoàn thành' ? 'success' : o.status === 'Đã hủy' ? 'danger' : 'warning'">
+                  {{ o.status }}
+                </app-badge>
+              </td>
+              <td class="num">
+                <button type="button" class="bo-btn-secondary btn-sm" (click)="selectedOrder.set(o)">Chi tiết</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="bo-pager">
+      <app-pagination [total]="filteredOrders().length" [page]="page()" [pageSize]="pageSize" (pageChange)="page.set($event)" />
+    </div>
+  } @else {
+    <app-empty-state
+      icon="receipt"
+      title="Chưa có đơn hàng nào"
+      description="Hoàn tất thanh toán tại quầy POS để đơn hàng tự động xuất hiện tại đây."
+    >
+      @if (searchQuery() || paymentFilter() !== 'all' || statusFilter() !== 'all') {
+        <button type="button" class="bo-btn-secondary" (click)="clearFilters()">Xóa bộ lọc</button>
+      }
+    </app-empty-state>
+  }
+</div>
+
+<app-modal [open]="!!selectedOrder()" title="Hóa đơn bán hàng" (closed)="selectedOrder.set(null)">
+  @if (selectedOrder(); as r) {
+    <div id="receipt-content" class="receipt">
+      <div class="receipt-head">
+        <app-icon class="receipt-logo" name="store" [size]="36" />
+        <h3>MiniMart Quy Nhơn</h3>
+        <p>HÓA ĐƠN · #{{ r.id }} · {{ r.createdAt }}</p>
+      </div>
+      <p class="receipt-meta">Khách hàng: {{ r.customer }}</p>
+      <div class="receipt-items">
+        @for (item of r.items; track item.id) {
+          <div class="receipt-row">
+            <span>{{ item.name }} × {{ item.quantity }}</span>
+            <strong>{{ money(item.price * item.quantity) }}</strong>
+          </div>
+        }
+      </div>
+      @if (r.discount > 0) {
+        <div class="receipt-row receipt-sub"><span>Giảm giá</span><span>−{{ money(r.discount) }}</span></div>
+      }
+      <div class="receipt-total"><span>Thanh toán</span><span>{{ money(r.total) }}</span></div>
+      @if (r.cashGiven !== null) {
+        <div class="receipt-row receipt-sub"><span>Tiền khách đưa</span><span>{{ money(r.cashGiven) }}</span></div>
+        <div class="receipt-row receipt-sub"><span>Tiền thừa</span><span>{{ money(r.change) }}</span></div>
+      }
+      <p class="receipt-meta">{{ r.paymentLabel }} · {{ r.status }}</p>
+      <p class="receipt-thanks">Cảm ơn bạn đã mua sắm cùng MiniMart!</p>
+    </div>
+    <button type="button" class="bo-btn-primary modal-full-btn print-hide" (click)="printReceipt()">
+      <app-icon name="print" [size]="18" />
+      In lại hóa đơn
+    </button>
+  }
+</app-modal>
