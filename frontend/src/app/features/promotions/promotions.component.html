@@ -29,7 +29,13 @@
     </select>
   </div>
 
-  @if (filteredPromotions().length > 0) {
+  @if (loading()) {
+    <app-empty-state icon="tag" title="Đang tải danh sách khuyến mãi..." description="Vui lòng chờ trong giây lát." />
+  } @else if (loadError()) {
+    <app-empty-state icon="alert" title="Không tải được dữ liệu" [description]="loadError()">
+      <button type="button" class="bo-btn-secondary" (click)="loadFromApi()">Thử lại</button>
+    </app-empty-state>
+  } @else if (filteredPromotions().length > 0) {
     <div class="promo-grid">
       @for (p of filteredPromotions(); track p.id) {
         <article class="bo-panel promo-card">
@@ -38,7 +44,7 @@
               <app-icon name="tag" [size]="20" />
             </span>
             <app-badge [variant]="p.active ? 'success' : 'neutral'">
-              {{ p.active ? 'Đang chạy · Demo' : 'Tạm dừng' }}
+              {{ p.active ? (isDemoMode ? 'Đang chạy · Demo' : 'Đang chạy') : 'Tạm dừng' }}
             </app-badge>
           </div>
           <h2 class="promo-card-title">{{ p.name }}</h2>
@@ -90,13 +96,29 @@
       <label class="form-label">Đơn tối thiểu (VNĐ)
         <input name="pMin" type="number" min="0" class="bo-field" [ngModel]="form().minimum" (ngModelChange)="updateField('minimum', $event)" />
       </label>
-      <label class="form-label">Thời hạn
-        <input name="pExp" class="bo-field" [ngModel]="form().expiresAt" (ngModelChange)="updateField('expiresAt', $event)" placeholder="31/12/2026" />
-      </label>
+      @if (isDemoMode) {
+        <label class="form-label">Thời hạn
+          <input name="pExp" class="bo-field" [ngModel]="form().expiresAt" (ngModelChange)="updateField('expiresAt', $event)" placeholder="31/12/2026" />
+        </label>
+      } @else {
+        <label class="form-label">Giới hạn lượt dùng
+          <input name="pLimit" type="number" min="1" class="bo-field" [ngModel]="form().usageLimit" (ngModelChange)="updateField('usageLimit', $event)" />
+        </label>
+      }
     </div>
+    @if (!isDemoMode) {
+      <div class="form-grid-2">
+        <label class="form-label">Ngày bắt đầu
+          <input name="pStart" type="date" class="bo-field" [ngModel]="form().startDate" (ngModelChange)="updateField('startDate', $event)" />
+        </label>
+        <label class="form-label">Ngày kết thúc
+          <input name="pEnd" type="date" class="bo-field" [ngModel]="form().endDate" (ngModelChange)="updateField('endDate', $event)" />
+        </label>
+      </div>
+    }
     <div class="form-actions">
       <button type="button" class="bo-btn-secondary" (click)="formOpen.set(false)">Hủy</button>
-      <button type="submit" class="bo-btn-primary">Lưu khuyến mãi</button>
+      <button type="submit" class="bo-btn-primary" [disabled]="saving()">{{ saving() ? 'Đang lưu...' : 'Lưu khuyến mãi' }}</button>
     </div>
   </form>
 </app-modal>

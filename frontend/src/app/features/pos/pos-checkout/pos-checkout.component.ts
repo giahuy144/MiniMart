@@ -13,6 +13,7 @@ import { ToastService } from '../../../core/services/toast.service';
 import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../core/services/backoffice-data.service';
 import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
 import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
+import { PromotionApiService } from '../../../core/services/promotion-api.service';
 import { forkJoin } from 'rxjs';
 
 interface DemoMember {
@@ -105,6 +106,8 @@ export class PosCheckoutComponent implements AfterViewInit {
   readonly customerLookupMsg = signal('');
   readonly promoEnabled = signal(false);
   readonly appliedPromotion = signal<BackPromotion | null>(null);
+  readonly apiPromoDiscount = signal<number | null>(null);
+  readonly appliedPromoCode = signal('');
   readonly paymentMethod = signal<PaymentMethod>('cash');
   readonly cashGiven = signal<number | null>(null);
   readonly busy = signal(false);
@@ -141,8 +144,11 @@ export class PosCheckoutComponent implements AfterViewInit {
     if (subtotal <= 0) return 0;
     const memberDiscount = Math.round(subtotal * (this.matchedCustomer()?.discountRate ?? 0));
     const promo = this.appliedPromotion();
+    const apiDiscount = this.apiPromoDiscount();
     let promoDiscount = 0;
-    if (promo && subtotal >= promo.minimum) {
+    if (!this.isDemoMode && apiDiscount !== null) {
+      promoDiscount = apiDiscount;
+    } else if (promo && subtotal >= promo.minimum) {
       promoDiscount = promo.type === 'percent' ? Math.round((subtotal * promo.value) / 100) : promo.value;
     } else if (this.promoEnabled()) {
       promoDiscount = Math.round(subtotal * 0.05);
@@ -161,6 +167,7 @@ export class PosCheckoutComponent implements AfterViewInit {
     private readonly store: BackofficeDataService,
     private readonly productApi: ProductApiService,
     private readonly customerApi: CustomerApiService,
+    private readonly promotionApi: PromotionApiService,
   ) {
     if (!this.isDemoMode) {
       this.loadCatalogFromApi();
@@ -323,9 +330,49 @@ export class PosCheckoutComponent implements AfterViewInit {
     const code = this.promoCode.trim().toUpperCase();
     if (!code) {
       this.appliedPromotion.set(null);
+      this.apiPromoDiscount.set(null);
+      this.appliedPromoCode.set('');
       this.togglePromo();
       return;
     }
+
+    if (!this.isDemoMode) {
+      // POS chỉ gọi /api/promotions/calculate để kiểm tra & tính giảm giá.
+      // KHÔNG gọi /record-usage riêng vì POST /api/orders (Bước 4) tự ghi nhận lượt dùng mã.
+      const subtotal = this.cart.posSubtotal();
+      const customerId = this.matchedCustomer()?.id;
+      this.promotionApi
+        .calculate({
+          promoCode: code,
+          orderTotal: subtotal,
+          customerId: customerId != null ? String(customerId) : undefined,
+        })
+        .subscribe({
+          next: (res) => {
+            const data = res.data;
+            if (!res.success || !data || !data.isValid) {
+              this.apiPromoDiscount.set(null);
+              this.appliedPromoCode.set('');
+              this.showNotice('warning', data?.message || res.message || `Mã khuyến mãi "${code}" không hợp lệ.`);
+              return;
+            }
+            this.apiPromoDiscount.set(data.discountAmount);
+            this.appliedPromoCode.set(data.promoCode);
+            this.promoEnabled.set(true);
+            this.showNotice('success', data.message || `Đã áp dụng mã ${data.promoCode}.`);
+          },
+          error: (err) => {
+            this.apiPromoDiscount.set(null);
+            this.appliedPromoCode.set('');
+            const msg = err?.status === 401
+              ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+              : err?.error?.message || `Mã khuyến mãi "${code}" không hợp lệ hoặc không thể kiểm tra.`;
+            this.showNotice('warning', msg);
+          },
+        });
+      return;
+    }
+
     const found = this.store.findPromotionByCode(code);
     if (!found) {
       this.showNotice('warning', `Mã khuyến mãi "${code}" không hợp lệ hoặc đang tạm dừng.`);
@@ -508,6 +555,9 @@ export class PosCheckoutComponent implements AfterViewInit {
       this.customerPhone = '';
       this.promoCode = '';
       this.promoEnabled.set(false);
+      this.appliedPromotion.set(null);
+      this.apiPromoDiscount.set(null);
+      this.appliedPromoCode.set('');
       this.cashGiven.set(null);
       this.busy.set(false);
       this.activeModal.set('receipt');
