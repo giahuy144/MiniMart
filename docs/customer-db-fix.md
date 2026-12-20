@@ -25,11 +25,10 @@ Thay vì optimistic concurrency bằng `Version`:
 - **Idempotency**: kiểm tra bản ghi `(CustomerId, ReferenceId, TransactionType)` trong cùng transaction trước khi áp dụng (tránh cộng/trừ/hoàn lặp kể cả khi DB cũ chưa có unique index).
 
 ### Các lệch còn lại của DB dev cũ so với model (KHÔNG tự sửa DB)
-1. `Customers.PhoneNumber` có thể đang là `NOT NULL` → `POST /api/customers` không gửi `phoneNumber` bị lỗi ở tầng DB (khi test thực tế không tạo được bản ghi `noPhone`). Đề xuất: luôn gửi SĐT từ form khách hàng hoặc tự `ALTER TABLE Customers MODIFY PhoneNumber VARCHAR(20) NULL;`.
-   - **Đã kiểm chứng luồng Customer tự tạo hồ sơ**: đăng ký tài khoản mới `testcust_162756@example.com` (`userId = 92f2febc-3eba-4c29-9713-1907c772dc5a`) → `GET /api/customers/me` trả **HTTP 500** (`"An error occurred while saving the entity changes"`). Nguyên nhân tại `CustomerManagementService.GetOrCreateMeAsync` (dòng 109): gán `PhoneNumber = null`, khi `SaveChangesAsync()` thất bại thì `catch (DbUpdateException)` không tìm thấy bản ghi đã tồn tại nên `throw;`.
-   - **2 phương án đề xuất (chưa tự áp dụng)**:
-     1. *(Sửa DB dev do bạn tự chạy)*: sau khi backup, chạy `ALTER TABLE Customers MODIFY PhoneNumber VARCHAR(20) NULL;` để khớp model hiện tại.
-     2. *(Sửa code, giữ nguyên DB)*: trong `GetOrCreateMeAsync`, gán `PhoneNumber = ""` (hoặc lấy claim SĐT nếu có) thay vì `null`; lưu ý nếu DB cũ có `UNIQUE INDEX` trên `PhoneNumber` thì `""` sẽ bị trùng giữa nhiều khách chưa có SĐT.
+1. `Customers.PhoneNumber` đang là `NOT NULL`: **đã xử lý bằng code (không sửa DB)** — chi tiết tại `docs/customer-phone-required.md`:
+   - `POST /api/auth/register` bắt buộc `PhoneNumber` (`^(\+84|0)[0-9]{8,10}$`), sau khi tạo `User` thì gọi nội bộ `CustomerService` (`POST /api/customers` kèm `X-Internal-Key`) để tạo hồ sơ khách hàng có SĐT; nếu thất bại thì xoá `User` để bù trừ.
+   - `CustomerManagementService.GetOrCreateMeAsync` không còn tạo hồ sơ với `PhoneNumber = null`; với tài khoản cũ chưa có hồ sơ (như `testcust_162756@example.com`), trả **HTTP 400** `"Hồ sơ khách hàng chưa có số điện thoại, vui lòng bổ sung."` thay vì 500.
+   - Lưu ý: nếu muốn tài khoản cũ tự tạo hồ sơ không cần SĐT thì vẫn có thể tự chạy `ALTER TABLE Customers MODIFY PhoneNumber VARCHAR(20) NULL;`, nhưng theo quy tắc mới không khuyến nghị.
 2. `Customers.UserId` có thể chưa có `UNIQUE INDEX` → rủi ro tạo trùng 2 hồ sơ nếu 2 request `/me` tới cùng lúc.
 3. `PointHistories` có thể chưa có `UNIQUE INDEX (CustomerId, ReferenceId, TransactionType)` → đã được giảm thiểu bằng kiểm tra idempotency trong cùng transaction ở code (cấu hình index trong `CustomerDbContext` vẫn giữ nguyên cho DB mới).
 4. **Hạn chế đã biết — Chưa khoá dòng `SELECT ... FOR UPDATE` trong `add`/`redeem`/`rollback`**:
