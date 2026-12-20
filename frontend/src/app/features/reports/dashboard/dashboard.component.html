@@ -7,7 +7,7 @@
           <app-badge variant="warning">Dữ liệu demo</app-badge>
         }
       </div>
-      <p class="dash-subtitle">Quản lý dễ dàng, tổng hợp doanh thu, tồn kho và đơn hàng tại một nơi.</p>
+      <p class="dash-subtitle">Quản lý dễ dàng, vận hành hiệu quả cùng MiniMart.</p>
     </div>
 
     <div class="dash-actions">
@@ -37,7 +37,7 @@
   } @else if (errorMsg()) {
     <app-empty-state icon="alert" title="Không tải được báo cáo" [description]="errorMsg()" />
   } @else {
-    <!-- 4 thẻ KPI theo bố cục React -->
+    <!-- Hàng 1: 4 thẻ KPI theo đúng thứ tự & kích thước bản React -->
     <div class="kpi-grid">
       @for (kpi of kpis(); track kpi.label; let i = $index) {
         <article class="bo-panel kpi-card">
@@ -45,19 +45,19 @@
             <span class="kpi-label">{{ kpi.label }}</span>
             <app-icon class="kpi-icon" [name]="kpiIcons[i] || 'chart'" [size]="20" />
           </div>
-          <strong class="kpi-val" [class]="'kpi-val tone-' + kpi.tone">{{ kpi.value }}</strong>
+          <strong class="kpi-val">{{ kpi.value }}</strong>
           <p class="kpi-trend" [class.negative]="!kpi.positive">{{ kpi.trend }}</p>
         </article>
       }
     </div>
 
-    <!-- Hàng biểu đồ: Doanh thu SVG + Cơ cấu thanh toán Donut SVG -->
+    <!-- Hàng 2: ĐÚNG bố cục bản React (1.6fr / 1fr) — Doanh thu trái + Cần bổ sung hàng phải -->
     <div class="chart-grid">
       <section class="bo-panel box">
         <div class="box-header">
           <div>
             <h2 class="box-title">Doanh thu theo thời gian</h2>
-            <p class="box-sub">Tự động cập nhật theo kỳ đã chọn · Đơn vị: VNĐ</p>
+            <p class="box-sub">Tự cập nhật theo kỳ đã chọn · Đơn vị: VNĐ</p>
           </div>
         </div>
         @if (revenueSeries().length > 0) {
@@ -89,6 +89,61 @@
           </div>
         } @else {
           <app-empty-state icon="chart" title="Chưa có dữ liệu doanh thu" description="Chọn kỳ khác để xem thống kê." />
+        }
+      </section>
+
+      <section class="bo-panel box">
+        <div class="box-header">
+          <h2 class="box-title">Cần bổ sung hàng</h2>
+          <a routerLink="/inventory" class="box-link">
+            Xem kho
+            <app-icon name="arrow" [size]="14" />
+          </a>
+        </div>
+        @if (lowStockAlerts.length > 0) {
+          <div class="alert-list">
+            @for (al of lowStockAlerts; track al.sku) {
+              <div class="alert-row">
+                <div class="alert-thumb">
+                  <app-pack-illustration [name]="al.name" />
+                </div>
+                <div class="alert-meta">
+                  <p class="alert-name">{{ al.name }}</p>
+                  <p class="alert-sku">{{ al.sku }} · {{ al.qty }}</p>
+                </div>
+                <app-badge [variant]="al.danger ? 'danger' : 'warning'">{{ al.status }}</app-badge>
+              </div>
+            }
+          </div>
+        } @else {
+          <app-empty-state icon="check" title="Tồn kho ổn định" description="Không có sản phẩm nào sắp hết." />
+        }
+      </section>
+    </div>
+
+    <!-- Hàng 3: Phần phân tích mở rộng của Angular (Top bán chạy + Cơ cấu thanh toán Donut) -->
+    <div class="ops-grid">
+      <section class="bo-panel box">
+        <div class="box-header">
+          <div>
+            <h2 class="box-title">Top mặt hàng bán chạy</h2>
+            <p class="box-sub">Đồng bộ dữ liệu với quầy POS</p>
+          </div>
+        </div>
+        @if (topProducts().length > 0) {
+          @for (item of topProducts(); track item.name; let i = $index) {
+            <div class="bar-item">
+              <div class="bar-header">
+                <span class="item-name">{{ i + 1 }}. {{ item.name }}</span>
+                <span class="item-stat">{{ item.qty }} {{ item.unit }} · {{ item.revenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" [style.width.%]="item.pct"></div>
+              </div>
+            </div>
+          }
+        } @else {
+          <app-empty-state icon="box" title="Chưa có sản phẩm bán chạy" />
         }
       </section>
 
@@ -128,67 +183,12 @@
       </section>
     </div>
 
-    <!-- Hàng vận hành: Top bán chạy + Cần bổ sung hàng -->
-    <div class="ops-grid">
-      <section class="bo-panel box">
-        <div class="box-header">
-          <div>
-            <h2 class="box-title">Top mặt hàng bán chạy</h2>
-            <p class="box-sub">Đồng bộ dữ liệu với quầy POS</p>
-          </div>
-        </div>
-        @if (topProducts().length > 0) {
-          @for (item of topProducts(); track item.name; let i = $index) {
-            <div class="bar-item">
-              <div class="bar-header">
-                <span class="item-name">{{ i + 1 }}. {{ item.name }}</span>
-                <span class="item-stat">{{ item.qty }} {{ item.unit }} · {{ item.revenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
-              </div>
-              <div class="bar-track">
-                <div class="bar-fill" [style.width.%]="item.pct"></div>
-              </div>
-            </div>
-          }
-        } @else {
-          <app-empty-state icon="box" title="Chưa có sản phẩm bán chạy" />
-        }
-      </section>
-
-      <section class="bo-panel box">
-        <div class="box-header">
-          <h2 class="box-title">Cần bổ sung hàng</h2>
-          <a routerLink="/inventory" class="box-link">
-            Xem kho
-            <app-icon name="arrow" [size]="14" />
-          </a>
-        </div>
-        @if (lowStockAlerts.length > 0) {
-          <div class="alert-list">
-            @for (al of lowStockAlerts; track al.sku) {
-              <div class="alert-row">
-                <div class="alert-thumb">
-                  <app-pack-illustration [name]="al.name" />
-                </div>
-                <div class="alert-meta">
-                  <p class="alert-name">{{ al.name }}</p>
-                  <p class="alert-sku">{{ al.sku }} · {{ al.qty }}</p>
-                </div>
-                <app-badge [variant]="al.danger ? 'danger' : 'warning'">{{ al.status }}</app-badge>
-              </div>
-            }
-          </div>
-        } @else {
-          <app-empty-state icon="check" title="Tồn kho ổn định" description="Không có sản phẩm nào sắp hết." />
-        }
-      </section>
-    </div>
-
-    <!-- Bảng đơn hàng gần đây -->
+    <!-- Hàng 4: Bảng đơn hàng gần đây -->
     <section class="bo-panel box recent-box">
       <div class="box-header">
         <div>
           <h2 class="box-title">Đơn hàng gần đây</h2>
-          <p class="box-sub">Giao dịch phát sinh mới nhất trong ngày</p>
+          <p class="box-sub">Giao dịch phát sinh mới nhất</p>
         </div>
       </div>
       @if (recentOrders.length > 0) {

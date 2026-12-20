@@ -193,3 +193,14 @@ Vui lòng xác nhận **duyệt kế hoạch** (và góp ý nếu muốn đổi 
 2. Giữ nguyên dữ liệu và tính năng Angular ở `/reports`: chuyển kỳ `Hôm nay / 7 ngày / 30 ngày`, donut cơ cấu thanh toán SVG, Top mặt hàng bán chạy, bảng Đơn hàng gần đây, nút `Xuất báo cáo CSV`.
 3. Giữ nguyên nút Đăng xuất thật trên header (không thay bằng modal đổi role demo) và widget `<app-chatbot />`.
 
+---
+
+## 10. Khảo sát Backend cho 3 trang mở rộng (Bước 0 – Phần 1)
+
+| Service / Gateway prefix | Endpoint đã có thật | Chưa có (phải dùng demo `localStorage` / ghi chú rõ) |
+|---|---|---|
+| **PromotionService** (`/api/promotions`, port `5004`, Auth Bearer) | `GET /api/promotions`, `GET /api/promotions/code/{code}`, `POST /api/promotions/calculate`, `POST /api/promotions/record-usage`, `POST /api/promotions/rollback-usage`, `GET /api/promotions/usages/stats` | **Chưa có CRUD** (`POST`/`PUT`/`PATCH`/`DELETE /api/promotions/{id}`) → UI tạo/sửa/bật-tắt/xoá lưu demo ở `localStorage['minimart_promotions']` |
+| **CustomerService** (`/api/customers`, port `5006`, Roles: `Customer,Cashier,Admin`) | `GET /api/customers`, `GET /api/customers/{id}`, `GET /api/customers/by-phone/{phone}`, `GET /api/customers/by-user/{userId}`, `POST /api/customers`, `PUT /api/customers/{id}`, `PATCH /api/customers/{id}/status`, `GET /api/customers/stats/tiers`, `POST /api/customers/lookup`, `GET/PUT /api/customers/me`, `points/*` | **Chưa có `DELETE /api/customers/{id}`** → thao tác xoá trên UI thực hiện soft-delete (`status`) hoặc demo `localStorage['minimart_customers']` khi offline/demo |
+| **OrderService** (`/api/orders`, port `5005`, Roles: `Customer,Cashier,Admin`) | `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders`, `POST /api/orders/{id}/cancel`, `GET /api/orders/stats/revenue`, `GET /api/orders/stats/best-selling`, `GET /api/orders/stats/customers` | — (dùng thêm `localStorage['minimart_back_orders']` để hiển thị ngay các đơn tạo từ POS ở chế độ client/demo mà không phá luồng `OrderHistoryComponent` của Customer tại `/orders`) |
+
+
