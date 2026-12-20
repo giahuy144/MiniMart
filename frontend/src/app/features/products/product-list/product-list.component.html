@@ -1,3 +1,164 @@
+@if (isBackoffice()) {
+<section class="bo-prod-page">
+  <div class="bo-prod-header">
+    <div>
+      <h1 class="bo-prod-title">Sản phẩm</h1>
+      <p class="bo-prod-sub">Quản lý dễ dàng, vận hành hiệu quả cùng MiniMart.</p>
+    </div>
+    @if (isAdmin()) {
+      <button type="button" class="bo-btn-primary" (click)="openAddForm()">
+        <app-icon name="plus" [size]="16" />
+        Thêm sản phẩm
+      </button>
+    }
+  </div>
+
+  <div class="search-row">
+    <div class="search-wrap">
+      <app-icon class="search-icon" name="search" [size]="18" />
+      <input
+        id="bo-product-search"
+        type="text"
+        class="bo-field search-input"
+        [ngModel]="search()"
+        (ngModelChange)="search.set($event)"
+        placeholder="Tìm tên sản phẩm hoặc danh mục..."
+        aria-label="Tìm sản phẩm"
+      />
+      <kbd class="search-kbd">F2</kbd>
+    </div>
+  </div>
+
+  <div class="category-tabs" role="tablist" aria-label="Danh mục sản phẩm">
+    @for (c of categories; track c) {
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="selectedCategory() === c"
+        class="category-tab"
+        [class.selected]="selectedCategory() === c"
+        (click)="selectedCategory.set(c)"
+      >
+        <app-icon [name]="categoryIcon(c)" [size]="14" />
+        <span>{{ c }}</span>
+      </button>
+    }
+  </div>
+
+  <div class="catalog-toolbar">
+    <span><strong>{{ boFilteredProducts().length }}</strong> sản phẩm <span class="hide-narrow">đang hiển thị</span></span>
+    <div class="toolbar-right">
+      <label for="bo-prod-sort" class="sort-label">Sắp xếp:</label>
+      <select id="bo-prod-sort" class="sort-select" [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event)">
+        <option value="default">Mặc định</option>
+        <option value="price">Giá tăng dần</option>
+        <option value="name">Tên A–Z</option>
+      </select>
+      <div class="view-toggle">
+        <button type="button" class="view-button" [class.view-active]="!tableView()" (click)="tableView.set(false)" aria-label="Dạng lưới" [attr.aria-pressed]="!tableView()">
+          <app-icon name="grid" [size]="14" />
+        </button>
+        <button type="button" class="view-button" [class.view-active]="tableView()" (click)="tableView.set(true)" aria-label="Dạng bảng" [attr.aria-pressed]="tableView()">
+          <app-icon name="list" [size]="14" />
+        </button>
+      </div>
+    </div>
+  </div>
+
+  @if (boFilteredProducts().length === 0) {
+    <app-empty-state icon="search" title="Không tìm thấy sản phẩm" description="Thử từ khóa khác hoặc chọn tất cả danh mục.">
+      <button type="button" class="bo-btn-secondary" (click)="clearFilters()">Xóa bộ lọc</button>
+    </app-empty-state>
+  } @else if (!tableView()) {
+    <div class="product-grid bo-only-products">
+      @for (p of boFilteredProducts(); track p.id) {
+        <button type="button" class="product-card" (click)="auth.userRole() === 'Cashier' ? addToCart(p) : openProductDetail(p)" [attr.aria-label]="p.name">
+          <div class="product-thumb">
+            <app-pack-illustration [name]="p.name" [category]="p.category" [imageUrl]="p.imageUrl" [mark]="p.mark" [tone]="p.tone" />
+          </div>
+          <div class="product-body">
+            <div class="product-name">{{ p.name }}</div>
+            <div class="product-meta">{{ p.unit }} · {{ p.category }}</div>
+            <div class="product-price-row">
+              <strong class="product-price">{{ money(p.price) }}</strong>
+              @if (auth.userRole() === 'Cashier') {
+                <span class="product-add"><app-icon name="plus" [size]="14" /></span>
+              }
+            </div>
+            <div class="product-stock"><span class="stock-dot"></span>Còn hàng</div>
+          </div>
+        </button>
+      }
+    </div>
+  } @else {
+    <div class="bo-table-wrap">
+      <table class="bo-table">
+        <thead>
+          <tr><th>Sản phẩm</th><th>Danh mục</th><th>Đơn vị</th><th class="num">Giá bán</th><th class="num"></th></tr>
+        </thead>
+        <tbody>
+          @for (p of boFilteredProducts(); track p.id) {
+            <tr>
+              <td><strong>{{ p.name }}</strong><small>{{ p.id }}</small></td>
+              <td>{{ p.category }}</td>
+              <td>{{ p.unit }}</td>
+              <td class="num">{{ money(p.price) }}</td>
+              <td class="num">
+                @if (auth.userRole() === 'Cashier') {
+                  <button type="button" class="bo-btn-icon" (click)="addToCart(p)" [attr.aria-label]="'Thêm ' + p.name">
+                    <app-icon name="plus" [size]="16" />
+                  </button>
+                } @else {
+                  <button type="button" class="bo-btn-secondary btn-sm" (click)="openProductDetail(p)">Chi tiết</button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <div class="catalog-pager">
+    <span>Hiển thị {{ boFilteredProducts().length ? 1 : 0 }}–{{ boFilteredProducts().length }} trên {{ boFilteredProducts().length }} sản phẩm</span>
+    <div class="pager-controls">
+      <button type="button" class="pager-btn" disabled aria-label="Trang trước"><app-icon class="rotate-180" name="chevron" [size]="14" /></button>
+      <span class="pager-current">1</span>
+      <button type="button" class="pager-btn" disabled aria-label="Trang sau"><app-icon name="chevron" [size]="14" /></button>
+    </div>
+  </div>
+
+  <!-- Modal thêm sản phẩm cho Admin -->
+  <app-modal [open]="showAddForm()" title="Thêm sản phẩm" [maxWidth]="500" (closed)="showAddForm.set(false)">
+    <form #boProductForm="ngForm" class="bo-prod-form" (ngSubmit)="saveProduct()">
+      <label class="bo-form-label">Tên sản phẩm *
+        <input name="name" class="bo-field" [(ngModel)]="newProduct.name" required />
+      </label>
+      <div class="bo-form-row">
+        <label class="bo-form-label">Danh mục *
+          <input name="category" class="bo-field" [(ngModel)]="newProduct.category" required placeholder="Đồ uống" />
+        </label>
+        <label class="bo-form-label">Đơn vị *
+          <input name="unit" class="bo-field" [(ngModel)]="newProduct.unit" required placeholder="Chai 500ml" />
+        </label>
+      </div>
+      <label class="bo-form-label">Giá bán (VNĐ) *
+        <input name="price" type="number" min="1" class="bo-field" [(ngModel)]="newProduct.price" required />
+      </label>
+      <label class="bo-form-label">Hình ảnh (tùy chọn)
+        <input type="file" accept="image/*" multiple (change)="onImageSelected($event)" />
+      </label>
+      <label class="bo-form-label">Mô tả
+        <textarea name="description" rows="3" class="bo-field" [(ngModel)]="newProduct.description"></textarea>
+      </label>
+      <div class="bo-form-actions">
+        <button type="button" class="bo-btn-secondary" (click)="showAddForm.set(false)">Hủy</button>
+        <button type="submit" class="bo-btn-primary" [disabled]="boProductForm.invalid">Lưu sản phẩm</button>
+      </div>
+    </form>
+  </app-modal>
+</section>
+} @else {
 <section class="store-page">
   <div class="store-intro">
     <div>
@@ -173,3 +334,4 @@
     </div>
   }
 </section>
+}

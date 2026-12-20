@@ -4,10 +4,33 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { CartService, StoreProduct } from '../../../core/services/cart.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
+import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
+import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
+import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { ToastService } from '../../../core/services/toast.service';
+
+const CATEGORY_ICON_MAP: Record<string, string> = {
+  'Tất cả': 'grid',
+  'Đồ uống': 'store',
+  'Bánh tươi': 'tag',
+  'Đồ ăn liền': 'box',
+  'Gia vị': 'leaf',
+  'Trái cây': 'leaf',
+};
+
 @Component({
   selector: 'app-product-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    RouterModule,
+    AppIconComponent,
+    PackIllustrationComponent,
+    EmptyStateComponent,
+    ModalComponent,
+  ],
   templateUrl: './product-list.component.html',
   styleUrls: ['./product-list.component.scss'],
 })
@@ -128,6 +151,9 @@ export class ProductListComponent {
   readonly imagePreviews = signal<string[]>([]);
   readonly activeImageIndex = signal(0);
   readonly isAdmin = computed(() => this.auth.userRole() === 'Admin');
+  readonly isBackoffice = computed(() => ['Admin', 'Cashier'].includes(this.auth.userRole()));
+  readonly sortBy = signal<'default' | 'price' | 'name'>('default');
+  readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
   readonly filteredProducts = computed(() => {
     const q = this.search().trim().toLocaleLowerCase('vi');
@@ -137,10 +163,36 @@ export class ProductListComponent {
         (!q || `${p.name} ${p.category}`.toLocaleLowerCase('vi').includes(q)),
     );
   });
-  constructor(readonly cart: CartService, readonly auth: AuthService) {}
+  readonly boFilteredProducts = computed(() => {
+    const list = this.filteredProducts();
+    const sort = this.sortBy();
+    if (sort === 'price') return [...list].sort((a, b) => a.price - b.price);
+    if (sort === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    return list;
+  });
+  constructor(
+    readonly cart: CartService,
+    readonly auth: AuthService,
+    private readonly toast: ToastService,
+  ) {}
+  categoryIcon(cat: string): string {
+    return CATEGORY_ICON_MAP[cat] ?? 'box';
+  }
+  money(n: number): string {
+    return `${new Intl.NumberFormat('vi-VN').format(n)} ₫`;
+  }
+  clearFilters(): void {
+    this.search.set('');
+    this.selectedCategory.set('Tất cả');
+    this.sortBy.set('default');
+  }
   addToCart(p: StoreProduct): void {
-    if (this.auth.userRole() === 'Cashier') this.cart.addToPos(p);
-    else this.cart.add(p);
+    if (this.auth.userRole() === 'Cashier') {
+      this.cart.addToPos(p);
+      this.toast.show(`Đã thêm "${p.name}" vào đơn POS.`, 'success', 2500);
+    } else {
+      this.cart.add(p);
+    }
     this.addedProduct.set(p.id);
     setTimeout(() => {
       if (this.addedProduct() === p.id) this.addedProduct.set('');
@@ -188,6 +240,7 @@ export class ProductListComponent {
     this.products.set(updated);
     localStorage.setItem('minimart_products', JSON.stringify(updated));
     this.showAddForm.set(false);
+    this.toast.show(`Đã thêm sản phẩm "${saved.name}".`, 'success');
   }
 
   private emptyProduct(): StoreProduct {
