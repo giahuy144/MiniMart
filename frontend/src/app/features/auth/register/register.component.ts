@@ -37,8 +37,8 @@ export class RegisterComponent {
       this.errorMsg.set('Vui lòng điền đầy đủ thông tin.');
       return;
     }
-    if (this.form.password.length < 6) {
-      this.errorMsg.set('Mật khẩu phải có ít nhất 6 ký tự.');
+    if (!/(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,}/.test(this.form.password)) {
+      this.errorMsg.set('Mật khẩu cần ít nhất 8 ký tự, gồm chữ hoa, chữ thường và chữ số.');
       return;
     }
     if (this.form.password !== this.form.confirmPassword) {
@@ -47,6 +47,7 @@ export class RegisterComponent {
     }
     this.isLoading.set(true);
     const payload: RegisterRequest = {
+      username: this.form.email.trim().toLowerCase().split('@')[0],
       fullName: this.form.fullName.trim(),
       email: this.form.email.trim().toLowerCase(),
       phoneNumber: this.form.phoneNumber.trim(),

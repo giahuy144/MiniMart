@@ -15,10 +15,10 @@ import { environment } from '../../../../environments/environment';
 export class LoginComponent {
   readonly isDev = !environment.production;
   readonly demoAccounts = [
-    { role: 'Admin', label: 'Quản trị viên', email: 'admin@minimart.vn' },
-    { role: 'Cashier', label: 'Thu ngân', email: 'cashier@minimart.vn' },
-    { role: 'Stockkeeper', label: 'Nhân viên kho', email: 'stock@minimart.vn' },
-    { role: 'Customer', label: 'Khách hàng', email: 'customer@minimart.vn' },
+    { role: 'Admin', label: 'Quản trị viên', email: 'admin@gmail.com' },
+    { role: 'Cashier', label: 'Thu ngân', email: 'cashier@gmail.com' },
+    { role: 'Stockkeeper', label: 'Nhân viên kho', email: 'stock@gmail.com' },
+    { role: 'Customer', label: 'Khách hàng', email: 'customer@gmail.com' },
   ];
   form: LoginRequest = { email: '', password: '' };
   isLoading = signal(false);
@@ -55,11 +55,11 @@ export class LoginComponent {
     this.showPwd.update((v) => !v);
   }
 
-  // Đăng nhập nhanh cho môi trường dev (dùng tài khoản demo; khi nối backend thật cần seed các tài khoản này)
+  // Đăng nhập nhanh bằng các tài khoản seed của AuthService.
   quickLogin(email: string): void {
     if (!this.isDev) return;
     this.form.email = email;
-    this.form.password = 'demo';
+    this.form.password = '123456';
     this.onSubmit();
   }
 }

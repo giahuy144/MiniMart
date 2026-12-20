@@ -17,9 +17,13 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins("http://localhost:4200", "http://127.0.0.1:4200")
+        policy.WithOrigins(
+                  "http://localhost:4200", "http://127.0.0.1:4200",
+                  "http://localhost:3000", "http://127.0.0.1:3000",
+                  "http://localhost:5173", "http://127.0.0.1:5173")
               .AllowAnyHeader()
               .AllowAnyMethod()
+              .WithExposedHeaders("Content-Disposition")
               .AllowCredentials();
     });
 });
@@ -39,6 +43,13 @@ app.UseMiddleware<GatewayErrorHandlingMiddleware>();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Xóa header X-Internal-Key từ client bên ngoài để tránh giả mạo gọi nội bộ qua Gateway
+app.Use(async (context, next) =>
+{
+    context.Request.Headers.Remove(InternalOrRolesAttribute.HeaderName);
+    await next();
+});
 
 var pipelineConfig = new OcelotPipelineConfiguration
 {

@@ -18,15 +18,22 @@ public class CustomerDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.PhoneNumber).IsUnique();
+            // Đảm bảo mỗi UserId chỉ liên kết tối đa 1 hồ sơ Customer;
+            // MySQL cho phép nhiều giá trị NULL trên Unique Index (khách vãng lai).
+            entity.HasIndex(e => e.UserId).IsUnique();
             entity.Property(e => e.FullName).HasMaxLength(150).IsRequired();
-            entity.Property(e => e.PhoneNumber).HasMaxLength(20).IsRequired();
+            // PhoneNumber cho phép NULL để khách đăng ký online chưa có SĐT không đụng Unique Index
+            entity.Property(e => e.PhoneNumber).HasMaxLength(20);
             entity.Property(e => e.Tier).HasMaxLength(30).IsRequired();
             entity.Property(e => e.TotalSpent).HasPrecision(18, 2);
+            entity.Property(e => e.Version).IsConcurrencyToken();
         });
 
         modelBuilder.Entity<PointHistory>(entity =>
         {
             entity.HasKey(e => e.Id);
+            // Đảm bảo idempotent ở tầng DB: mỗi (CustomerId, ReferenceId, TransactionType) chỉ tồn tại tối đa 1 lần
+            entity.HasIndex(e => new { e.CustomerId, e.ReferenceId, e.TransactionType }).IsUnique();
             entity.Property(e => e.TransactionType).HasMaxLength(30).IsRequired();
             entity.Property(e => e.ReferenceId).HasMaxLength(50);
         });
