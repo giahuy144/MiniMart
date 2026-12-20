@@ -120,8 +120,23 @@ export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
   if (req.method === 'POST' && req.url.endsWith('/api/auth/register')) {
     const body = (req.body || {}) as RegisterRequest;
     const email = (body.email || '').trim().toLowerCase();
-    const existing = getDemoUsers().find((u) => u.email.toLowerCase() === email);
+    const phone = (body.phoneNumber || '').trim();
 
+    if (!phone || !/^(\+84|0)[0-9]{8,10}$/.test(phone)) {
+      return of(
+        new HttpResponse({
+          status: 200,
+          body: {
+            success: false,
+            message: 'Số điện thoại không đúng định dạng (ví dụ: 0901234567 hoặc +84901234567).',
+            data: null,
+          },
+        }),
+      ).pipe(delay(200));
+    }
+
+    const users = getDemoUsers();
+    const existing = users.find((u) => u.email.toLowerCase() === email);
     if (existing) {
       return of(
         new HttpResponse({
@@ -131,12 +146,22 @@ export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
       ).pipe(delay(200));
     }
 
+    const duplicatePhone = users.find((u) => (u.phoneNumber || '').trim() === phone);
+    if (duplicatePhone) {
+      return of(
+        new HttpResponse({
+          status: 200,
+          body: { success: false, message: 'Số điện thoại này đã được đăng ký.', data: null },
+        }),
+      ).pipe(delay(200));
+    }
+
     const newUser: DemoUserRecord = {
       id: `demo-user-${Date.now()}`,
       username: body.username?.trim() || email.split('@')[0] || 'user',
       fullName: body.fullName?.trim() || 'Khách hàng mới',
       email,
-      phoneNumber: body.phoneNumber?.trim() || '',
+      phoneNumber: phone,
       role: 'Customer',
       isActive: true,
       createdAt: new Date().toISOString(),

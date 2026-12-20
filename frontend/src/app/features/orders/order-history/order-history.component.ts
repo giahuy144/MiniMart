@@ -54,6 +54,9 @@ export class OrderHistoryComponent implements OnInit {
         },
         error: (response) => {
           if (response.status === 404) { this.orders.set([]); this.loading.set(false); }
+          else if (response.status === 400 || response.status === 409) {
+            this.fail(response?.error?.message || 'Hồ sơ khách hàng chưa có số điện thoại, vui lòng bổ sung.');
+          }
           else this.fail('Không thể tải thông tin khách hàng. Vui lòng thử lại sau.');
         },
       });
