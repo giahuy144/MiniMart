@@ -1,21 +1,48 @@
 import { Component, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
+import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
+import { BadgeComponent } from '../../../shared/components/badge/badge.component';
+import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
+import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+import { ToastService } from '../../../core/services/toast.service';
 
 interface StockItem {
-  id: string; sku: string; name: string; category: string;
-  quantity: number; unit: string; minimum: number; updatedAt: string;
-  costPrice?: number; sellPrice?: number; isManual?: boolean;
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  quantity: number;
+  unit: string;
+  minimum: number;
+  updatedAt: string;
+  costPrice?: number;
+  sellPrice?: number;
+  isManual?: boolean;
 }
 
+type StatusFilter = 'all' | 'low' | 'out' | 'safe';
+
 const STOCK_KEY = 'minimart_stock_items';
+const RECEIPTS_KEY = 'minimart_stock_receipts';
 
 @Component({
   selector: 'app-stock-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    AppIconComponent,
+    PackIllustrationComponent,
+    BadgeComponent,
+    ModalComponent,
+    EmptyStateComponent,
+    PaginationComponent,
+  ],
   templateUrl: './stock-list.component.html',
-  styleUrls: ['./stock-list.component.scss']
+  styleUrls: ['./stock-list.component.scss'],
 })
 export class StockListComponent {
   private readonly defaults: StockItem[] = [
@@ -24,7 +51,14 @@ export class StockListComponent {
     { id: 'water', sku: 'SKU-WATER-02', name: 'Nước khoáng thiên nhiên Lavie 500ml', category: 'Đồ uống', quantity: 0, unit: 'chai', minimum: 30, updatedAt: '01/11/2026 18:22' },
     { id: 'apple', sku: 'SKU-FRUIT-01', name: 'Táo đỏ nhập khẩu', category: 'Trái cây', quantity: 12, unit: 'kg', minimum: 15, updatedAt: '01/11/2026 17:30' },
   ];
+
   readonly items = signal<StockItem[]>(this.loadItems());
+  readonly searchQuery = signal('');
+  readonly statusFilter = signal<StatusFilter>('all');
+  readonly page = signal(1);
+  readonly pageSize = 10;
+
+  // Modal tạo phiếu nhập kho
   readonly receiptOpen = signal(false);
   readonly urgentReceipt = signal(false);
   readonly selectedProductId = signal('');
@@ -32,6 +66,14 @@ export class StockListComponent {
   readonly supplier = signal('');
   readonly receiptNote = signal('');
 
+  // Modal điều chỉnh tồn kho (theo kiểu bản React)
+  readonly adjustOpen = signal(false);
+  readonly adjustProductId = signal('');
+  readonly adjustQuantity = signal(0);
+  readonly adjustReason = signal('');
+  readonly adjustError = signal('');
+
+  // Modal thêm/sửa sản phẩm kho
   readonly productModalOpen = signal(false);
   readonly editingProductId = signal<string | null>(null);
   readonly productError = signal('');
@@ -45,12 +87,53 @@ export class StockListComponent {
     sellPrice: 0,
     minimum: 10,
   });
-  readonly receivedCount = computed(() => this.items().length);
-  readonly safeCount = computed(() => this.items().filter(item => item.quantity > item.minimum).length);
-  readonly lowCount = computed(() => this.items().filter(item => item.quantity > 0 && item.quantity <= item.minimum).length);
-  readonly outCount = computed(() => this.items().filter(item => item.quantity === 0).length);
-  unitFor(id: string): string { return this.items().find(item => item.id === id)?.unit ?? 'đơn vị'; }
 
+  readonly receivedCount = computed(() => this.items().length);
+  readonly safeCount = computed(() => this.items().filter((item) => item.quantity > item.minimum).length);
+  readonly lowCount = computed(() => this.items().filter((item) => item.quantity > 0 && item.quantity <= item.minimum).length);
+  readonly outCount = computed(() => this.items().filter((item) => item.quantity === 0).length);
+  readonly alertCount = computed(() => this.items().filter((item) => item.quantity <= item.minimum).length);
+
+  readonly filteredItems = computed(() => {
+    const q = this.searchQuery().trim().toLocaleLowerCase('vi');
+    const st = this.statusFilter();
+    return this.items().filter((item) => {
+      if (st === 'out' && item.quantity !== 0) return false;
+      if (st === 'low' && !(item.quantity > 0 && item.quantity <= item.minimum)) return false;
+      if (st === 'safe' && !(item.quantity > item.minimum)) return false;
+      if (!q) return true;
+      return `${item.name} ${item.sku} ${item.category}`.toLocaleLowerCase('vi').includes(q);
+    });
+  });
+
+  readonly pagedItems = computed(() => {
+    const start = (this.page() - 1) * this.pageSize;
+    return this.filteredItems().slice(start, start + this.pageSize);
+  });
+
+  constructor(private readonly toast: ToastService) {}
+
+  unitFor(id: string): string {
+    return this.items().find((item) => item.id === id)?.unit ?? 'đơn vị';
+  }
+
+  onSearchChange(value: string): void {
+    this.searchQuery.set(value);
+    this.page.set(1);
+  }
+
+  onFilterChange(value: StatusFilter): void {
+    this.statusFilter.set(value);
+    this.page.set(1);
+  }
+
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.statusFilter.set('all');
+    this.page.set(1);
+  }
+
+  // ─── Phiếu nhập kho ────────────────────────────────────────────────────────
   openReceipt(item?: StockItem, urgent = false): void {
     this.selectedProductId.set(item?.id ?? '');
     this.quantityToReceive.set(1);
@@ -65,17 +148,68 @@ export class StockListComponent {
     const amount = Number(this.quantityToReceive());
     if (!id || !Number.isInteger(amount) || amount < 1) return;
     const timestamp = new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
-    const updated = this.items().map(item => item.id === id
-      ? { ...item, quantity: item.quantity + amount, updatedAt: timestamp }
-      : item);
+    const updated = this.items().map((item) =>
+      item.id === id ? { ...item, quantity: item.quantity + amount, updatedAt: timestamp } : item,
+    );
     this.items.set(updated);
     localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
-    const receipts = JSON.parse(localStorage.getItem('minimart_stock_receipts') ?? '[]') as unknown[];
-    receipts.unshift({ productId: id, quantity: amount, supplier: this.supplier().trim(), note: this.receiptNote().trim(), urgent: this.urgentReceipt(), createdAt: timestamp });
-    localStorage.setItem('minimart_stock_receipts', JSON.stringify(receipts));
+    const receipts = JSON.parse(localStorage.getItem(RECEIPTS_KEY) ?? '[]') as unknown[];
+    receipts.unshift({
+      productId: id,
+      quantity: amount,
+      supplier: this.supplier().trim(),
+      note: this.receiptNote().trim(),
+      urgent: this.urgentReceipt(),
+      createdAt: timestamp,
+    });
+    localStorage.setItem(RECEIPTS_KEY, JSON.stringify(receipts));
     this.receiptOpen.set(false);
+    this.toast.show(`Đã lưu phiếu nhập +${amount} ${this.unitFor(id)}.`, 'success');
   }
 
+  // ─── Điều chỉnh tồn kho ────────────────────────────────────────────────────
+  openAdjust(item?: StockItem): void {
+    const target = item ?? this.items()[0];
+    this.adjustProductId.set(target?.id ?? '');
+    this.adjustQuantity.set(target?.quantity ?? 0);
+    this.adjustReason.set('');
+    this.adjustError.set('');
+    this.adjustOpen.set(true);
+  }
+
+  onAdjustProductChange(id: string): void {
+    this.adjustProductId.set(id);
+    const found = this.items().find((item) => item.id === id);
+    if (found) this.adjustQuantity.set(found.quantity);
+  }
+
+  submitAdjust(): void {
+    const id = this.adjustProductId();
+    const qty = Number(this.adjustQuantity());
+    const reason = this.adjustReason().trim();
+    if (!id) {
+      this.adjustError.set('Vui lòng chọn sản phẩm cần điều chỉnh.');
+      return;
+    }
+    if (!Number.isInteger(qty) || qty < 0) {
+      this.adjustError.set('Số lượng tồn thực tế phải là số nguyên không âm.');
+      return;
+    }
+    if (!reason) {
+      this.adjustError.set('Vui lòng nhập lý do điều chỉnh tồn kho.');
+      return;
+    }
+    const timestamp = new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+    const updated = this.items().map((item) =>
+      item.id === id ? { ...item, quantity: qty, updatedAt: timestamp } : item,
+    );
+    this.items.set(updated);
+    localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
+    this.adjustOpen.set(false);
+    this.toast.show('Đã điều chỉnh tồn kho thành công.', 'success');
+  }
+
+  // ─── Thêm / Sửa / Xóa sản phẩm kho ─────────────────────────────────────────
   openProductModal(item?: StockItem): void {
     this.productError.set('');
     if (item) {
@@ -110,7 +244,7 @@ export class StockListComponent {
     field: K,
     value: ReturnType<typeof this.productForm>[K],
   ): void {
-    this.productForm.update(f => ({ ...f, [field]: value }));
+    this.productForm.update((f) => ({ ...f, [field]: value }));
   }
 
   saveProduct(): void {
@@ -142,9 +276,11 @@ export class StockListComponent {
     const editId = this.editingProductId();
 
     const updated = editId
-      ? this.items().map(item => item.id === editId
-          ? { ...item, name, sku, category, unit, quantity, costPrice, sellPrice, minimum, updatedAt: timestamp }
-          : item)
+      ? this.items().map((item) =>
+          item.id === editId
+            ? { ...item, name, sku, category, unit, quantity, costPrice, sellPrice, minimum, updatedAt: timestamp }
+            : item,
+        )
       : [
           {
             id: `manual-${Date.now()}`,
@@ -165,18 +301,22 @@ export class StockListComponent {
     this.items.set(updated);
     localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
     this.productModalOpen.set(false);
+    this.toast.show(editId ? 'Đã cập nhật sản phẩm kho.' : 'Đã thêm sản phẩm mới vào kho.', 'success');
   }
 
   deleteProduct(id: string): void {
-    const updated = this.items().filter(item => item.id !== id);
+    const updated = this.items().filter((item) => item.id !== id);
     this.items.set(updated);
     localStorage.setItem(STOCK_KEY, JSON.stringify(updated));
+    this.toast.show('Đã xóa sản phẩm khỏi danh sách kho.', 'info');
   }
 
   private loadItems(): StockItem[] {
     try {
       const saved = localStorage.getItem(STOCK_KEY);
-      return saved ? JSON.parse(saved) as StockItem[] : this.defaults;
-    } catch { return this.defaults; }
+      return saved ? (JSON.parse(saved) as StockItem[]) : this.defaults;
+    } catch {
+      return this.defaults;
+    }
   }
 }
