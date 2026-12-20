@@ -10,6 +10,7 @@ import { LoadingComponent } from '../../../shared/components/loading/loading.com
 import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
 import { ToastService } from '../../../core/services/toast.service';
 import { BackofficeDataService } from '../../../core/services/backoffice-data.service';
+import { OrderApiService, mapPaymentMethodLabel } from '../../../core/services/order-api.service';
 
 type ReportRange = 'today' | '7d' | '30d';
 
@@ -127,12 +128,37 @@ export class DashboardComponent {
   readonly exportMsg = signal('');
   readonly kpiIcons = ['cash', 'receipt', 'tag', 'users'];
 
+  readonly apiRecentOrders = signal<RecentOrderRow[]>([]);
+
   constructor(
     private readonly toast: ToastService,
     private readonly store: BackofficeDataService,
-  ) {}
+    private readonly orderApi: OrderApiService,
+  ) {
+    if (!environment.demoMode) {
+      this.orderApi.getOrders({ page: 1, pageSize: 6 }).subscribe({
+        next: (res) => {
+          const rows: RecentOrderRow[] = (res.data ?? []).map((o) => ({
+            code: o.orderNumber || o.id,
+            time: new Date(o.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+            customer: o.customerName || 'Khách lẻ',
+            method: mapPaymentMethodLabel(o.payments?.[0]?.paymentMethod ?? 'Cash'),
+            status: o.status.toLowerCase() === 'confirmed' ? 'Hoàn thành' : 'Đang giao',
+            total: o.totalAmount,
+          }));
+          this.apiRecentOrders.set(rows);
+        },
+        error: () => {
+          // Giữ dữ liệu mẫu cố định khi chưa tải được đơn hàng thật
+        },
+      });
+    }
+  }
 
   readonly displayRecentOrders = computed<RecentOrderRow[]>(() => {
+    if (!environment.demoMode && this.apiRecentOrders().length > 0) {
+      return this.apiRecentOrders();
+    }
     const posOrders = this.store.orders();
     if (posOrders.length > 0) {
       return posOrders.slice(0, 6).map((o) => ({

@@ -6,9 +6,11 @@
     </div>
   </div>
 
-  <div class="bo-note-bar">
-    Đơn hàng được đồng bộ trực tiếp từ quầy POS và lưu trong trình duyệt (<code>minimart_back_orders</code>).
-  </div>
+  @if (isDemoMode) {
+    <div class="bo-note-bar">
+      Đơn hàng được đồng bộ trực tiếp từ quầy POS và lưu trong trình duyệt (<code>minimart_back_orders</code>).
+    </div>
+  }
 
   <div class="bo-filters">
     <div class="bo-search-wrap">
@@ -22,21 +24,31 @@
         aria-label="Tìm đơn hàng"
       />
     </div>
-    <select class="bo-field bo-filter-select" [ngModel]="paymentFilter()" (ngModelChange)="paymentFilter.set($event); page.set(1)" aria-label="Lọc phương thức thanh toán">
+    <select class="bo-field bo-filter-select" [ngModel]="paymentFilter()" (ngModelChange)="paymentFilter.set($event); onFilterChange()" aria-label="Lọc phương thức thanh toán">
       <option value="all">Tất cả thanh toán</option>
       <option value="Tiền mặt">Tiền mặt</option>
       <option value="Chuyển khoản">Chuyển khoản</option>
       <option value="Thẻ">Thẻ</option>
     </select>
-    <select class="bo-field bo-filter-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1)" aria-label="Lọc trạng thái đơn hàng">
+    <select class="bo-field bo-filter-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); onFilterChange()" aria-label="Lọc trạng thái đơn hàng">
       <option value="all">Tất cả trạng thái</option>
       <option value="Hoàn thành">Hoàn thành</option>
       <option value="Đang xử lý">Đang xử lý</option>
       <option value="Đã hủy">Đã hủy</option>
     </select>
+    @if (!isDemoMode) {
+      <input type="date" class="bo-field bo-filter-select" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event); onFilterChange()" aria-label="Từ ngày" />
+      <input type="date" class="bo-field bo-filter-select" [ngModel]="toDate()" (ngModelChange)="toDate.set($event); onFilterChange()" aria-label="Đến ngày" />
+    }
   </div>
 
-  @if (pagedOrders().length > 0) {
+  @if (loading()) {
+    <app-empty-state icon="receipt" title="Đang tải danh sách đơn hàng..." description="Vui lòng chờ trong giây lát." />
+  } @else if (loadError()) {
+    <app-empty-state icon="alert" title="Không tải được dữ liệu" [description]="loadError()">
+      <button type="button" class="bo-btn-secondary" (click)="loadFromApi()">Thử lại</button>
+    </app-empty-state>
+  } @else if (pagedOrders().length > 0) {
     <div class="bo-table-wrap">
       <table class="bo-table">
         <thead>
@@ -72,7 +84,7 @@
       </table>
     </div>
     <div class="bo-pager">
-      <app-pagination [total]="filteredOrders().length" [page]="page()" [pageSize]="pageSize" (pageChange)="page.set($event)" />
+      <app-pagination [total]="totalCount()" [page]="page()" [pageSize]="pageSize" (pageChange)="onPageChange($event)" />
     </div>
   } @else {
     <app-empty-state
@@ -80,7 +92,7 @@
       title="Chưa có đơn hàng nào"
       description="Hoàn tất thanh toán tại quầy POS để đơn hàng tự động xuất hiện tại đây."
     >
-      @if (searchQuery() || paymentFilter() !== 'all' || statusFilter() !== 'all') {
+      @if (searchQuery() || paymentFilter() !== 'all' || statusFilter() !== 'all' || fromDate() || toDate()) {
         <button type="button" class="bo-btn-secondary" (click)="clearFilters()">Xóa bộ lọc</button>
       }
     </app-empty-state>
@@ -119,5 +131,25 @@
       <app-icon name="print" [size]="18" />
       In lại hóa đơn
     </button>
+    @if (r.status !== 'Đã hủy') {
+      <button type="button" class="bo-btn-secondary modal-full-btn print-hide" style="margin-top:8px" (click)="openCancel(r)">
+        Hủy đơn hàng
+      </button>
+    }
+  }
+</app-modal>
+
+<app-modal [open]="!!cancelTarget()" title="Xác nhận hủy đơn hàng" (closed)="cancelTarget.set(null)">
+  @if (cancelTarget(); as c) {
+    <p style="margin:0 0 12px">Hủy đơn <strong>#{{ c.id }}</strong> ({{ money(c.total) }}) sẽ hoàn tồn kho, điểm khách hàng và lượt dùng mã khuyến mãi.</p>
+    <label class="form-label" style="display:grid;gap:6px;margin-bottom:14px">Lý do hủy
+      <input type="text" class="bo-field" [ngModel]="cancelReason()" (ngModelChange)="cancelReason.set($event)" />
+    </label>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="bo-btn-secondary" (click)="cancelTarget.set(null)">Đóng</button>
+      <button type="button" class="bo-btn-primary" [disabled]="cancelling()" (click)="confirmCancel()">
+        {{ cancelling() ? 'Đang hủy...' : 'Xác nhận hủy' }}
+      </button>
+    </div>
   }
 </app-modal>

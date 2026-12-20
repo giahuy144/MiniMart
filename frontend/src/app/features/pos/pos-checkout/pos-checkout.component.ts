@@ -14,6 +14,7 @@ import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../cor
 import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
 import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
 import { PromotionApiService } from '../../../core/services/promotion-api.service';
+import { OrderApiDto, OrderApiService, OrderPaymentMethod } from '../../../core/services/order-api.service';
 import { forkJoin } from 'rxjs';
 
 interface DemoMember {
@@ -168,6 +169,7 @@ export class PosCheckoutComponent implements AfterViewInit {
     private readonly productApi: ProductApiService,
     private readonly customerApi: CustomerApiService,
     private readonly promotionApi: PromotionApiService,
+    private readonly orderApi: OrderApiService,
   ) {
     if (!this.isDemoMode) {
       this.loadCatalogFromApi();
@@ -518,6 +520,71 @@ export class PosCheckoutComponent implements AfterViewInit {
     this.busy.set(true);
 
     const method = this.paymentMethod();
+
+    if (!this.isDemoMode) {
+      const items = this.cart.posItems().map((i) => ({
+        productId: Number(i.id),
+        quantity: i.quantity,
+      }));
+      if (items.some((it) => !Number.isInteger(it.productId) || it.productId <= 0)) {
+        this.busy.set(false);
+        this.showNotice('warning', 'Có sản phẩm chưa có mã ID hợp lệ từ backend. Vui lòng tải lại trang.');
+        return;
+      }
+
+      const apiMethod: OrderPaymentMethod =
+        method === 'transfer' ? 'Banking' : method === 'card' ? 'Card' : 'Cash';
+      const activeCust = this.matchedCustomer();
+      const promoCodeToSend = this.appliedPromoCode().trim() || undefined;
+
+      // POST /api/orders đã TỰ trừ kho, tính & ghi nhận mã khuyến mãi, đổi/cộng điểm.
+      // KHÔNG gọi thêm record-usage, points/add hoặc adjust tồn kho để tránh tính hai lần.
+      this.orderApi
+        .createOrder({
+          customerId: activeCust?.id ?? null,
+          customerName: activeCust?.name ?? 'Khách lẻ',
+          customerPhone: activeCust?.phone || null,
+          promotionCode: promoCodeToSend,
+          paymentMethod: apiMethod,
+          notes: '',
+          items,
+        })
+        .subscribe({
+          next: (res) => {
+            const dto = res.data;
+            if (!res.success || !dto) {
+              this.busy.set(false);
+              this.showNotice('warning', res.message || 'Không thể tạo đơn hàng.');
+              return;
+            }
+            const receipt = this.mapOrderDtoToReceipt(dto, method);
+            this.sessionReceipts.update((list) => [receipt, ...list]);
+            this.currentReceipt.set(receipt);
+            this.cart.clearPos();
+            this.matchedCustomer.set(null);
+            this.customerPhone = '';
+            this.promoCode = '';
+            this.promoEnabled.set(false);
+            this.appliedPromotion.set(null);
+            this.apiPromoDiscount.set(null);
+            this.appliedPromoCode.set('');
+            this.cashGiven.set(null);
+            this.busy.set(false);
+            this.activeModal.set('receipt');
+            this.showNotice('success', `Đã thanh toán đơn ${dto.orderNumber} (${this.money(dto.totalAmount)}).`);
+          },
+          error: (err) => {
+            this.busy.set(false);
+            const msg =
+              err?.status === 401
+                ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+                : err?.error?.errors?.[0] || err?.error?.message || 'Thanh toán thất bại. Giỏ hàng vẫn được giữ nguyên.';
+            this.toast.show(msg, 'danger', 5000);
+          },
+        });
+      return;
+    }
+
     const receipt: PosReceipt = {
       id: this.store.nextOrderCode(),
       createdAt: new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
@@ -563,6 +630,27 @@ export class PosCheckoutComponent implements AfterViewInit {
       this.activeModal.set('receipt');
       this.showNotice('success', `Đã thanh toán ${this.money(receipt.total)} (${receipt.paymentLabel}).`);
     }, 250);
+  }
+
+  private mapOrderDtoToReceipt(dto: OrderApiDto, method: PaymentMethod): PosReceipt {
+    const given = method === 'cash' ? (this.cashGiven() ?? dto.totalAmount) : null;
+    return {
+      id: dto.orderNumber || dto.id,
+      createdAt: new Date(dto.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+      customer: dto.customerName || 'Khách lẻ',
+      paymentLabel: this.paymentLabel(method),
+      subtotal: dto.subTotal,
+      discount: dto.discountAmount,
+      total: dto.totalAmount,
+      cashGiven: given,
+      change: method === 'cash' ? Math.max(0, (given ?? 0) - dto.totalAmount) : 0,
+      items: (dto.details ?? []).map((d) => ({
+        id: String(d.productId),
+        name: d.productName,
+        quantity: d.quantity,
+        price: d.unitPrice,
+      })),
+    };
   }
 
   openReceipt(receipt: PosReceipt): void {
