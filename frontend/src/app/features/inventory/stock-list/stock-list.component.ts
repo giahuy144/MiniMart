@@ -8,6 +8,9 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 import { ToastService } from '../../../core/services/toast.service';
+import { InventoryApiService, StockApiDto } from '../../../core/services/inventory-api.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { environment } from '../../../../environments/environment';
 
 interface StockItem {
   id: string;
@@ -52,7 +55,10 @@ export class StockListComponent {
     { id: 'apple', sku: 'SKU-FRUIT-01', name: 'Táo đỏ nhập khẩu', category: 'Trái cây', quantity: 12, unit: 'kg', minimum: 15, updatedAt: '01/11/2026 17:30' },
   ];
 
-  readonly items = signal<StockItem[]>(this.loadItems());
+  readonly isDemoMode = environment.demoMode;
+  readonly isLoading = signal(false);
+  readonly errorMsg = signal('');
+  readonly items = signal<StockItem[]>(this.isDemoMode ? this.loadItems() : []);
   readonly searchQuery = signal('');
   readonly statusFilter = signal<StatusFilter>('all');
   readonly page = signal(1);
@@ -111,7 +117,46 @@ export class StockListComponent {
     return this.filteredItems().slice(start, start + this.pageSize);
   });
 
-  constructor(private readonly toast: ToastService) {}
+  constructor(
+    private readonly toast: ToastService,
+    private readonly inventoryApi: InventoryApiService,
+    private readonly auth: AuthService,
+  ) {
+    if (!this.isDemoMode) {
+      this.loadStockFromApi();
+    }
+  }
+
+  private loadStockFromApi(): void {
+    this.isLoading.set(true);
+    this.errorMsg.set('');
+    this.inventoryApi.getStock().subscribe({
+      next: (res) => {
+        const mapped = (res.data ?? []).map((s: StockApiDto) => this.mapStockDto(s));
+        this.items.set(mapped);
+        this.isLoading.set(false);
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        const msg = err?.error?.message || 'Không thể tải dữ liệu tồn kho từ máy chủ.';
+        this.errorMsg.set(msg);
+        this.toast.show(msg, 'danger');
+      },
+    });
+  }
+
+  private mapStockDto(s: StockApiDto): StockItem {
+    return {
+      id: String(s.productId),
+      sku: s.barcode || `SP-${s.productId}`,
+      name: s.productName,
+      category: 'Kho hàng',
+      quantity: s.quantity,
+      unit: 'đơn vị',
+      minimum: s.minStockLevel,
+      updatedAt: s.lastUpdated ? new Date(s.lastUpdated).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '',
+    };
+  }
 
   unitFor(id: string): string {
     return this.items().find((item) => item.id === id)?.unit ?? 'đơn vị';
@@ -147,6 +192,36 @@ export class StockListComponent {
     const id = this.selectedProductId();
     const amount = Number(this.quantityToReceive());
     if (!id || !Number.isInteger(amount) || amount < 1) return;
+    if (!this.isDemoMode) {
+      const target = this.items().find((i) => i.id === id);
+      const productId = Number(id);
+      if (!target || !Number.isInteger(productId) || productId <= 0) {
+        this.toast.show('Mã sản phẩm không hợp lệ để tạo phiếu nhập API.', 'warning');
+        return;
+      }
+      this.inventoryApi.createImportReceipt({
+        supplierName: this.supplier().trim() || 'Nhà cung cấp',
+        createdBy: this.auth.fullName() || this.auth.userRole() || 'Thủ kho',
+        note: this.receiptNote().trim(),
+        items: [{
+          productId,
+          productName: target.name,
+          barcode: target.sku,
+          quantity: amount,
+          importPrice: target.costPrice ?? 0,
+        }],
+      }).subscribe({
+        next: () => {
+          this.receiptOpen.set(false);
+          this.toast.show(`Đã tạo phiếu nhập +${amount} ${this.unitFor(id)}.`, 'success');
+          this.loadStockFromApi();
+        },
+        error: (err) => {
+          this.toast.show(err?.error?.message || 'Không thể tạo phiếu nhập kho.', 'danger');
+        },
+      });
+      return;
+    }
     const timestamp = new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
     const updated = this.items().map((item) =>
       item.id === id ? { ...item, quantity: item.quantity + amount, updatedAt: timestamp } : item,
@@ -197,6 +272,37 @@ export class StockListComponent {
     }
     if (!reason) {
       this.adjustError.set('Vui lòng nhập lý do điều chỉnh tồn kho.');
+      return;
+    }
+    if (!this.isDemoMode) {
+      const productId = Number(id);
+      if (!Number.isInteger(productId) || productId <= 0) {
+        this.adjustError.set('Mã sản phẩm không hợp lệ.');
+        return;
+      }
+      if (qty < 1) {
+        this.adjustError.set('API điều chỉnh tồn kho hiện yêu cầu số lượng >= 1.');
+        return;
+      }
+      this.inventoryApi.adjustStock(productId, {
+        quantity: qty,
+        reason,
+        performedBy: this.auth.fullName() || this.auth.userRole() || 'Stockkeeper',
+      }).subscribe({
+        next: (res) => {
+          if (res.data) {
+            const mapped = this.mapStockDto(res.data);
+            this.items.update((list) => list.map((item) => (item.id === id ? mapped : item)));
+          } else {
+            this.loadStockFromApi();
+          }
+          this.adjustOpen.set(false);
+          this.toast.show('Đã điều chỉnh tồn kho trên máy chủ.', 'success');
+        },
+        error: (err) => {
+          this.adjustError.set(err?.error?.message || 'Không thể điều chỉnh tồn kho.');
+        },
+      });
       return;
     }
     const timestamp = new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });

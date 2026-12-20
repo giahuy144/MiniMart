@@ -9,6 +9,8 @@ import { PackIllustrationComponent } from '../../../shared/components/pack-illus
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { ToastService } from '../../../core/services/toast.service';
+import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { environment } from '../../../../environments/environment';
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
   'Tất cả': 'grid',
@@ -152,6 +154,9 @@ export class ProductListComponent {
   readonly activeImageIndex = signal(0);
   readonly isAdmin = computed(() => this.auth.userRole() === 'Admin');
   readonly isBackoffice = computed(() => ['Admin', 'Cashier'].includes(this.auth.userRole()));
+  readonly isDemoMode = environment.demoMode;
+  readonly isLoadingApi = signal(false);
+  readonly apiProducts = signal<StoreProduct[]>([]);
   readonly sortBy = signal<'default' | 'price' | 'name'>('default');
   readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
@@ -163,8 +168,19 @@ export class ProductListComponent {
         (!q || `${p.name} ${p.category}`.toLocaleLowerCase('vi').includes(q)),
     );
   });
+  readonly boCategories = computed(() => {
+    const source = !this.isDemoMode && this.apiProducts().length > 0 ? this.apiProducts() : null;
+    if (!source) return this.categories;
+    return ['Tất cả', ...Array.from(new Set(source.map((p) => p.category)))];
+  });
   readonly boFilteredProducts = computed(() => {
-    const list = this.filteredProducts();
+    const source = !this.isDemoMode && this.apiProducts().length > 0 ? this.apiProducts() : this.products();
+    const q = this.search().trim().toLocaleLowerCase('vi');
+    const list = source.filter(
+      (p) =>
+        (this.selectedCategory() === 'Tất cả' || p.category === this.selectedCategory()) &&
+        (!q || `${p.name} ${p.category}`.toLocaleLowerCase('vi').includes(q)),
+    );
     const sort = this.sortBy();
     if (sort === 'price') return [...list].sort((a, b) => a.price - b.price);
     if (sort === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
@@ -174,7 +190,36 @@ export class ProductListComponent {
     readonly cart: CartService,
     readonly auth: AuthService,
     private readonly toast: ToastService,
-  ) {}
+    private readonly productApi: ProductApiService,
+  ) {
+    if (!this.isDemoMode && this.isBackoffice()) {
+      this.loadBackofficeProducts();
+    }
+  }
+  private loadBackofficeProducts(): void {
+    this.isLoadingApi.set(true);
+    this.productApi.getProducts(1, 200).subscribe({
+      next: (res) => {
+        const mapped: StoreProduct[] = (res.data ?? []).map((p: ProductApiDto) => ({
+          id: String(p.id),
+          name: p.name,
+          category: p.categoryName || 'Khác',
+          price: p.sellingPrice,
+          unit: p.unit || 'Cái',
+          mark: p.name.slice(0, 6).toUpperCase(),
+          tone: 'mint',
+          imageUrl: p.imageUrl || undefined,
+          description: p.description || '',
+        }));
+        this.apiProducts.set(mapped);
+        this.isLoadingApi.set(false);
+      },
+      error: (err) => {
+        this.isLoadingApi.set(false);
+        this.toast.show(err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.', 'danger');
+      },
+    });
+  }
   categoryIcon(cat: string): string {
     return CATEGORY_ICON_MAP[cat] ?? 'box';
   }

@@ -11,6 +11,8 @@ import { BadgeComponent } from '../../../shared/components/badge/badge.component
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ToastService } from '../../../core/services/toast.service';
 import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../core/services/backoffice-data.service';
+import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { forkJoin } from 'rxjs';
 
 interface DemoMember {
   phone: string;
@@ -69,9 +71,14 @@ export class PosCheckoutComponent implements AfterViewInit {
   @ViewChild('customerPhoneInput') customerPhoneInput?: ElementRef<HTMLInputElement>;
 
   readonly isDemoMode = environment.demoMode;
-  readonly catalog = DEMO_CATALOG_PRODUCTS;
+  readonly isLoadingCatalog = signal(false);
+  readonly catalogError = signal('');
+  readonly catalog = signal<DemoCatalogProduct[]>(DEMO_CATALOG_PRODUCTS);
   readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
-  readonly categories = ['Tất cả', ...Array.from(new Set(DEMO_CATALOG_PRODUCTS.map((p) => p.category)))];
+  readonly categories = computed(() => [
+    'Tất cả',
+    ...Array.from(new Set(this.catalog().map((p) => p.category))),
+  ]);
   readonly demoMembers = computed<DemoMember[]>(() =>
     this.store.customers().filter((c: BackCustomer) => c.active).map((c: BackCustomer) => ({
       phone: c.phone,
@@ -110,7 +117,7 @@ export class PosCheckoutComponent implements AfterViewInit {
   readonly filteredProducts = computed(() => {
     const raw = this.normalizeText(this.barcodeQuery());
     const cat = this.selectedCategory();
-    const list = this.catalog.filter((p) => {
+    const list = this.catalog().filter((p) => {
       if (cat !== 'Tất cả' && p.category !== cat) return false;
       if (!raw) return true;
       return (
@@ -148,7 +155,54 @@ export class PosCheckoutComponent implements AfterViewInit {
     readonly cart: CartService,
     private readonly toast: ToastService,
     private readonly store: BackofficeDataService,
-  ) {}
+    private readonly productApi: ProductApiService,
+  ) {
+    if (!this.isDemoMode) {
+      this.loadCatalogFromApi();
+    }
+  }
+
+  private loadCatalogFromApi(): void {
+    this.isLoadingCatalog.set(true);
+    this.catalogError.set('');
+    forkJoin({
+      products: this.productApi.getProducts(1, 200),
+      categories: this.productApi.getCategories(),
+    }).subscribe({
+      next: ({ products }) => {
+        const mapped = (products.data ?? [])
+          .filter((p: ProductApiDto) => !p.status || p.status.toLowerCase() === 'active')
+          .map((p: ProductApiDto) => this.mapApiProduct(p));
+        this.catalog.set(mapped);
+        this.isLoadingCatalog.set(false);
+      },
+      error: (err) => {
+        this.isLoadingCatalog.set(false);
+        const msg = err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.';
+        this.catalogError.set(msg);
+        this.toast.show(msg, 'danger');
+      },
+    });
+  }
+
+  private mapApiProduct(p: ProductApiDto): DemoCatalogProduct {
+    return {
+      id: String(p.id),
+      sku: p.sku || `SP-${p.id}`,
+      barcode: p.barcode || '',
+      name: p.name,
+      category: p.categoryName || 'Khác',
+      price: p.sellingPrice,
+      unit: p.unit || 'Cái',
+      mark: p.name.slice(0, 6).toUpperCase(),
+      tone: 'mint',
+      imageUrl: p.imageUrl || undefined,
+      description: p.description || '',
+      soldToday: 0,
+      sold7d: 0,
+      sold30d: 0,
+    };
+  }
 
   ngAfterViewInit(): void {
     setTimeout(() => this.focusBarcode(), 50);
