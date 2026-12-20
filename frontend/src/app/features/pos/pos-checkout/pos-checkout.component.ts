@@ -10,7 +10,7 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
 import { BadgeComponent } from '../../../shared/components/badge/badge.component';
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ToastService } from '../../../core/services/toast.service';
-import { BackofficeDataService } from '../../../core/services/backoffice-data.service';
+import { BackCustomer, BackofficeDataService } from '../../../core/services/backoffice-data.service';
 
 interface DemoMember {
   phone: string;
@@ -71,8 +71,15 @@ export class PosCheckoutComponent implements AfterViewInit {
   readonly isDemoMode = environment.demoMode;
   readonly catalog = DEMO_CATALOG_PRODUCTS;
   readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
-  readonly demoMembers = DEMO_MEMBERS;
   readonly categories = ['Tất cả', ...Array.from(new Set(DEMO_CATALOG_PRODUCTS.map((p) => p.category)))];
+  readonly demoMembers = computed<DemoMember[]>(() =>
+    this.store.customers().filter((c: BackCustomer) => c.active).map((c: BackCustomer) => ({
+      phone: c.phone,
+      name: c.name,
+      tier: c.tier,
+      discountRate: c.discountRate,
+    })),
+  );
 
   readonly barcodeQuery = signal('');
   readonly selectedCategory = signal('Tất cả');
@@ -232,7 +239,7 @@ export class PosCheckoutComponent implements AfterViewInit {
       this.customerLookupMsg.set('Vui lòng nhập số điện thoại.');
       return;
     }
-    const found = DEMO_MEMBERS.find((m) => m.phone === normalized) ?? null;
+    const found = this.demoMembers().find((m) => m.phone === normalized) ?? null;
     this.matchedCustomer.set(found);
     if (found) {
       this.customerLookupMsg.set('');
@@ -340,6 +347,16 @@ export class PosCheckoutComponent implements AfterViewInit {
 
     setTimeout(() => {
       this.store.addOrder({ ...receipt, status: 'Hoàn thành' });
+      const activeCust = this.matchedCustomer();
+      if (activeCust) {
+        const record = this.store.findCustomerByPhone(activeCust.phone);
+        if (record) {
+          this.store.updateCustomer(record.id, {
+            points: record.points + Math.floor(receipt.total / 10000),
+            totalSpent: record.totalSpent + receipt.total,
+          });
+        }
+      }
       this.sessionReceipts.update((list) => [receipt, ...list]);
       this.currentReceipt.set(receipt);
       this.cart.clearPos();

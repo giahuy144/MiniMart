@@ -446,7 +446,7 @@
       <p class="modal-error">{{ customerLookupMsg() }}</p>
     }
     <div class="member-list">
-      @for (m of demoMembers; track m.phone) {
+      @for (m of demoMembers(); track m.phone) {
         <button type="button" class="member-item" (click)="selectMember(m)">
           <span>
             <strong>{{ m.name }}</strong>
