@@ -25,7 +25,6 @@ export class AuthService {
   homePathForRole(role: string = this.userRole()): string {
     switch (role) {
       case 'Admin': return '/reports';
-      case 'PromotionManager': return '/promotions';
       case 'Cashier': return '/pos';
       case 'Stockkeeper': return '/inventory';
       case 'Customer': return '/products';
