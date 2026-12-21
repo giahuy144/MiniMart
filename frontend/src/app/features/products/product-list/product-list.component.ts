@@ -119,6 +119,22 @@ export class ProductListComponent {
   readonly products = signal<StoreProduct[]>(this.loadProducts());
   readonly selectedProduct = signal<StoreProduct | null>(null);
   readonly detailQty = signal(1);
+  readonly failedImages = signal<Set<string>>(new Set());
+
+  hasWorkingImage(url?: string): boolean {
+    const clean = (url ?? '').trim();
+    return !!clean && !this.failedImages().has(clean);
+  }
+
+  onImageError(url?: string): void {
+    const clean = (url ?? '').trim();
+    if (!clean) return;
+    this.failedImages.update((prev) => {
+      const next = new Set(prev);
+      next.add(clean);
+      return next;
+    });
+  }
   readonly showAddForm = signal(false);
 
   @HostListener('document:keydown.escape')

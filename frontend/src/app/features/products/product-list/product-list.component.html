@@ -202,7 +202,7 @@
     @for (p of filteredProducts(); track p.id) {
       <article class="product-card">
         <button class="product-art product-image-button" [class]="'product-art product-image-button ' + p.tone" type="button" (click)="openProductDetail(p)" [attr.aria-label]="'Xem chi tiết ' + p.name">
-          @if (p.imageUrl) { <img [src]="p.imageUrl" [alt]="p.name" /> }
+          @if (hasWorkingImage(p.imageUrl)) { <img [src]="p.imageUrl" [alt]="p.name" (error)="onImageError(p.imageUrl)" /> }
           @else { <span>{{ p.mark }}</span><small>{{ p.unit }}</small> }
         </button>
         <div class="product-copy">
@@ -233,8 +233,8 @@
         <div class="detail-grid">
           <div class="detail-media">
             <div class="detail-art" [class]="'detail-art ' + product.tone">
-              @if (getProductImages(product).length > 0) {
-                <img [src]="getProductImages(product)[activeImageIndex()] || getProductImages(product)[0]" [alt]="product.name" />
+              @if (getProductImages(product).length > 0 && hasWorkingImage(getProductImages(product)[activeImageIndex()] || getProductImages(product)[0])) {
+                <img [src]="getProductImages(product)[activeImageIndex()] || getProductImages(product)[0]" [alt]="product.name" (error)="onImageError(getProductImages(product)[activeImageIndex()] || getProductImages(product)[0])" />
               } @else {
                 <span>{{ product.mark }}</span><small>{{ product.unit }}</small>
               }

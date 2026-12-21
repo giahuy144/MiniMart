@@ -88,6 +88,12 @@ try {
   });
 
   let nextId = 3;
+  const blockUrlsRaw = process.env.CDP_BLOCK_URLS || '';
+  if (blockUrlsRaw) {
+    const urls = blockUrlsRaw.split(',').map((u) => u.trim()).filter(Boolean);
+    await cdpCall(ws, nextId++, 'Network.enable');
+    await cdpCall(ws, nextId++, 'Network.setBlockedURLs', { urls });
+  }
   if (authData) {
     const origin = new URL(url).origin;
     await cdpCall(ws, nextId++, 'Page.navigate', { url: `${origin}/login` });
