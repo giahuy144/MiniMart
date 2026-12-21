@@ -22,7 +22,7 @@ export class CartComponent implements OnInit {
 
   ngOnInit(): void {
     if (!environment.demoMode && this.cart.items().length > 0) {
-      this.catalogFacade.load(true).subscribe({
+      this.catalogFacade.load(true, false).subscribe({
         next: (items) => {
           const msg = this.cart.reconcileWithCatalog(items, 'customer');
           if (msg) this.toast.show(msg, 'info');

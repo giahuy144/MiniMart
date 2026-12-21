@@ -52,7 +52,7 @@ export class CatalogFacadeService {
   readonly error = signal('');
   private loadedOnce = false;
 
-  load(force = false): Observable<CatalogItem[]> {
+  load(force = false, includeStock = true): Observable<CatalogItem[]> {
     if (!force && this.loadedOnce && this.items().length > 0) {
       return of(this.items());
     }
@@ -67,9 +67,9 @@ export class CatalogFacadeService {
           return of(null);
         }),
       ),
-      stock: this.inventoryApi.getStock().pipe(
-        catchError(() => of(null)),
-      ),
+      stock: includeStock
+        ? this.inventoryApi.getStock().pipe(catchError(() => of(null)))
+        : of(null),
     }).pipe(
       map(({ products, stock }) => {
         const prodList = products?.data ?? [];

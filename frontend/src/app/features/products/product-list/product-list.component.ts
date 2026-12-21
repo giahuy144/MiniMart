@@ -202,7 +202,7 @@ export class ProductListComponent {
   }
   private loadBackofficeProducts(): void {
     this.isLoadingApi.set(true);
-    this.catalogFacade.load().subscribe({
+    this.catalogFacade.load(false, this.isBackoffice()).subscribe({
       next: (items) => {
         const mapped: StoreProduct[] = items
           .filter((p) => !p.missingInProduct)
