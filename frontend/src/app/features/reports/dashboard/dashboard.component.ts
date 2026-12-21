@@ -129,6 +129,8 @@ export class DashboardComponent {
   readonly kpiIcons = ['cash', 'receipt', 'tag', 'users'];
 
   readonly apiRecentOrders = signal<RecentOrderRow[]>([]);
+  readonly recentOrdersLoading = signal(false);
+  readonly recentOrdersError = signal('');
 
   constructor(
     private readonly toast: ToastService,
@@ -136,27 +138,41 @@ export class DashboardComponent {
     private readonly orderApi: OrderApiService,
   ) {
     if (!environment.demoMode) {
-      this.orderApi.getOrders({ page: 1, pageSize: 6 }).subscribe({
-        next: (res) => {
-          const rows: RecentOrderRow[] = (res.data ?? []).map((o) => ({
-            code: o.orderNumber || o.id,
-            time: new Date(o.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
-            customer: o.customerName || 'Khách lẻ',
-            method: mapPaymentMethodLabel(o.payments?.[0]?.paymentMethod ?? 'Cash'),
-            status: o.status.toLowerCase() === 'confirmed' ? 'Hoàn thành' : 'Đang giao',
-            total: o.totalAmount,
-          }));
-          this.apiRecentOrders.set(rows);
-        },
-        error: () => {
-          // Giữ dữ liệu mẫu cố định khi chưa tải được đơn hàng thật
-        },
-      });
+      this.loadRecentOrders();
     }
   }
 
+  loadRecentOrders(): void {
+    this.recentOrdersLoading.set(true);
+    this.recentOrdersError.set('');
+    this.orderApi.getOrders({ page: 1, pageSize: 6 }).subscribe({
+      next: (res) => {
+        const rows: RecentOrderRow[] = (res.data ?? []).map((o) => ({
+          code: o.orderNumber || o.id,
+          time: new Date(o.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+          customer: o.customerName || 'Khách lẻ',
+          method: mapPaymentMethodLabel(o.payments?.[0]?.paymentMethod ?? 'Cash'),
+          status: o.status.toLowerCase() === 'confirmed' ? 'Hoàn thành' : 'Đang giao',
+          total: o.totalAmount,
+        }));
+        this.apiRecentOrders.set(rows);
+        this.recentOrdersLoading.set(false);
+      },
+      error: (err) => {
+        this.apiRecentOrders.set([]);
+        this.recentOrdersLoading.set(false);
+        const msg = err?.status === 401
+          ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+          : err?.status === 403
+            ? 'Bạn không có quyền xem đơn hàng gần đây.'
+            : err?.error?.message || 'Không thể tải danh sách đơn hàng gần đây từ máy chủ.';
+        this.recentOrdersError.set(msg);
+      },
+    });
+  }
+
   readonly displayRecentOrders = computed<RecentOrderRow[]>(() => {
-    if (!environment.demoMode && this.apiRecentOrders().length > 0) {
+    if (!environment.demoMode) {
       return this.apiRecentOrders();
     }
     const posOrders = this.store.orders();

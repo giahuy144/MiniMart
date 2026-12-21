@@ -169,12 +169,13 @@ export class ProductListComponent {
     );
   });
   readonly boCategories = computed(() => {
-    const source = !this.isDemoMode && this.apiProducts().length > 0 ? this.apiProducts() : null;
-    if (!source) return this.categories;
-    return ['Tất cả', ...Array.from(new Set(source.map((p) => p.category)))];
+    if (!this.isDemoMode && this.isBackoffice()) {
+      return ['Tất cả', ...Array.from(new Set(this.apiProducts().map((p) => p.category)))];
+    }
+    return this.categories;
   });
   readonly boFilteredProducts = computed(() => {
-    const source = !this.isDemoMode && this.apiProducts().length > 0 ? this.apiProducts() : this.products();
+    const source = !this.isDemoMode && this.isBackoffice() ? this.apiProducts() : this.products();
     const q = this.search().trim().toLocaleLowerCase('vi');
     const list = source.filter(
       (p) =>

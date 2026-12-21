@@ -77,7 +77,7 @@ export class PosCheckoutComponent implements AfterViewInit {
   readonly isDemoMode = environment.demoMode;
   readonly isLoadingCatalog = signal(false);
   readonly catalogError = signal('');
-  readonly catalog = signal<DemoCatalogProduct[]>(DEMO_CATALOG_PRODUCTS);
+  readonly catalog = signal<DemoCatalogProduct[]>(this.isDemoMode ? DEMO_CATALOG_PRODUCTS : []);
   readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
   readonly categories = computed(() => [
     'Tất cả',

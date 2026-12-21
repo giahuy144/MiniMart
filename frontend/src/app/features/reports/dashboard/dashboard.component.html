@@ -191,7 +191,13 @@
           <p class="box-sub">Giao dịch phát sinh mới nhất</p>
         </div>
       </div>
-      @if (displayRecentOrders().length > 0) {
+      @if (recentOrdersLoading()) {
+        <app-loading label="Đang tải đơn hàng gần đây..." />
+      } @else if (recentOrdersError()) {
+        <app-empty-state icon="alert" title="Không tải được đơn hàng gần đây" [description]="recentOrdersError()">
+          <button type="button" class="bo-btn-secondary" (click)="loadRecentOrders()">Thử lại</button>
+        </app-empty-state>
+      } @else if (displayRecentOrders().length > 0) {
         <div class="bo-table-wrap recent-table-wrap">
           <table class="bo-table">
             <thead>
