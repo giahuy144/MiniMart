@@ -1,4 +1,5 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, inject, signal, computed } from '@angular/core';
+import { CartService } from './cart.service';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, tap, throwError } from 'rxjs';
@@ -16,6 +17,7 @@ export const UNSUPPORTED_ROLE_MESSAGE = 'Tài khoản này chưa được hỗ t
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly baseUrl = `${environment.apiUrl}/api/auth`;
+  private readonly cart = inject(CartService);
 
   // Reactive state bằng Angular Signals
   private _user = signal<AuthResponse | null>(this.loadUser());
@@ -88,6 +90,9 @@ export class AuthService {
   // ─── Đăng xuất ───────────────────────────────────────────────
   logout(): void {
     this.clearSession();
+    // Đăng xuất chủ động: xoá giỏ storefront & giỏ POS để bảo vệ riêng tư trên máy dùng chung
+    this.cart.clear();
+    this.cart.clearPos();
     this.router.navigate(['/login']);
   }
 

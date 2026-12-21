@@ -43,6 +43,7 @@ export class CartService {
   remove(id: string): void {
     this.save(this.stored().filter((i) => i.id !== id));
   }
+  clear(): void { this.save([]); }
   addToPos(product: StoreProduct): void {
     const old = this.posStored().find((item) => item.id === product.id);
     this.savePos(old

@@ -12,7 +12,11 @@ describe('AuthService - role chưa hỗ trợ', () => {
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'login', children: [] }]),
+      ],
     });
     service = TestBed.inject(AuthService);
     httpMock = TestBed.inject(HttpTestingController);
@@ -63,12 +67,40 @@ describe('AuthService - role chưa hỗ trợ', () => {
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'login', children: [] }]),
+      ],
     });
     const reloaded = TestBed.inject(AuthService);
 
     expect(reloaded.isLoggedIn()).toBe(false);
     expect(reloaded.getToken()).toBeNull();
     expect(localStorage.getItem('minimart_user')).toBeNull();
+  });
+
+  it('logout() chủ động xoá cả minimart_cart và minimart_pos_cart', () => {
+    localStorage.setItem('minimart_cart', JSON.stringify([{ id: '1', name: 'Sữa', price: 10000, quantity: 1 }]));
+    localStorage.setItem('minimart_pos_cart', JSON.stringify([{ id: '2', name: 'Mì', price: 5000, quantity: 2 }]));
+    localStorage.setItem('minimart_token', 'jwt-ok');
+
+    service.logout();
+
+    expect(service.getToken()).toBeNull();
+    expect(JSON.parse(localStorage.getItem('minimart_cart') || '[]')).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('minimart_pos_cart') || '[]')).toEqual([]);
+  });
+
+  it('clearSession() (khi hết phiên 401 ở trang công khai) giữ nguyên giỏ hàng', () => {
+    localStorage.setItem('minimart_cart', JSON.stringify([{ id: '1', name: 'Sữa', price: 10000, quantity: 1 }]));
+    localStorage.setItem('minimart_pos_cart', JSON.stringify([{ id: '2', name: 'Mì', price: 5000, quantity: 2 }]));
+    localStorage.setItem('minimart_token', 'jwt-expired');
+
+    service.clearSession();
+
+    expect(service.getToken()).toBeNull();
+    expect(JSON.parse(localStorage.getItem('minimart_cart') || '[]').length).toBe(1);
+    expect(JSON.parse(localStorage.getItem('minimart_pos_cart') || '[]').length).toBe(1);
   });
 });
