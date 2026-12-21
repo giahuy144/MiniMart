@@ -4,19 +4,36 @@ import { dirname } from 'node:path';
 
 /**
  * Script chụp ảnh màn hình bằng Chrome headless qua CDP (WebSocket có sẵn của Node 22+),
- * không cần cài Playwright hay thư viện ngoài vào dự án.
+ * hỗ trợ đăng nhập qua API Gateway để nạp `minimart_token` & `minimart_user` vào `localStorage`.
  *
  * Cách chạy:
- *   node tools/ui-check/cdp-check.mjs <url> <output-png> [width] [height]
+ *   node tools/ui-check/cdp-check.mjs <url> <output-png> [width] [height] [email] [password]
  */
-const url = process.argv[2] || 'http://localhost:4200/register';
-const outPath = process.argv[3] || 'docs/ui-parity/angular-register-phone-1366.png';
+const url = process.argv[2] || 'http://127.0.0.1:4200/register';
+const outPath = process.argv[3] || 'docs/ui-parity/angular-check.png';
 const width = Number(process.argv[4] || 1366);
 const height = Number(process.argv[5] || 900);
+const email = process.argv[6] || process.env.CDP_EMAIL || '';
+const password = process.argv[7] || process.env.CDP_PASSWORD || '';
+const apiBase = process.env.API_BASE || 'http://localhost:5000';
 const chromePath = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const port = 9222;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let authData = null;
+if (email && password) {
+  const loginRes = await fetch(`${apiBase}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const loginJson = await loginRes.json();
+  if (!loginRes.ok || !loginJson?.success || !loginJson?.data) {
+    throw new Error(`Đăng nhập thất bại cho ${email}: ${JSON.stringify(loginJson)}`);
+  }
+  authData = loginJson.data;
+}
 
 const chrome = spawn(
   chromePath,
@@ -69,21 +86,40 @@ try {
   await cdpCall(ws, 2, 'Emulation.setDeviceMetricsOverride', {
     width, height, deviceScaleFactor: 1, mobile: false,
   });
-  await cdpCall(ws, 3, 'Page.navigate', { url });
-  await sleep(2500);
 
-  const evalRes = await cdpCall(ws, 4, 'Runtime.evaluate', {
+  let nextId = 3;
+  if (authData) {
+    const origin = new URL(url).origin;
+    await cdpCall(ws, nextId++, 'Page.navigate', { url: `${origin}/login` });
+    await sleep(800);
+    const token = authData.accessToken || authData.token;
+    const storedUser = JSON.stringify({ ...authData, token });
+    const extraCart = process.env.CDP_SEED_CART || '';
+    const injectExpr = `
+      localStorage.setItem('minimart_token', ${JSON.stringify(token)});
+      localStorage.setItem('minimart_user', ${JSON.stringify(storedUser)});
+      ${extraCart ? `localStorage.setItem('minimart_cart', ${JSON.stringify(extraCart)});` : ''}
+      'OK';
+    `;
+    await cdpCall(ws, nextId++, 'Runtime.evaluate', { expression: injectExpr });
+  }
+
+  await cdpCall(ws, nextId++, 'Page.navigate', { url });
+  await sleep(2600);
+
+  const evalRes = await cdpCall(ws, nextId++, 'Runtime.evaluate', {
     expression: `JSON.stringify({
       href: location.href,
-      title: document.title,
-      hasPhoneInput: !!document.querySelector('input[name="phoneNumber"]'),
+      overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
       bodyTextLen: document.body.innerText.trim().length,
-      bodySample: document.body.innerText.trim().slice(0, 200)
+      bodySample: document.body.innerText.trim().slice(0, 220)
     })`,
   });
   console.log('DOM:', evalRes?.result?.value);
 
-  const shot = await cdpCall(ws, 5, 'Page.captureScreenshot', { format: 'png' });
+  const shot = await cdpCall(ws, nextId++, 'Page.captureScreenshot', { format: 'png' });
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, Buffer.from(shot.data, 'base64'));
   console.log('SAVED:', outPath);
