@@ -119,6 +119,7 @@
 
 ### Quyết định đã chốt & hạn chế đã biết
 - **Không hỗ trợ role `PromotionManager` ở frontend**: đăng nhập `promo@gmail.com` hoặc role lạ sẽ tự đăng xuất, xoá token, ở lại `/login` và hiển thị `"Tài khoản này chưa được hỗ trợ trên giao diện hiện tại."` (cả khi F5 trong `authGuard`/`roleGuard`/`guestGuard`, không gây vòng lặp).
+- **Truy cập khách chưa đăng nhập (Guest Access)**: `/` → `/products`; guest xem được `/products` và `/cart` (storefront, `publicOrCustomerGuard`), đặt hàng chuyển `/login?returnUrl=/cart` và quay lại sau đăng nhập; `/orders`, `/profile` và 6 trang backoffice vẫn yêu cầu đăng nhập; 401 ở trang công khai chỉ xoá phiên + hiện toast tiếng Việt. Chi tiết: `docs/guest-access.md`.
 - **Không sửa DB dev cũ (`minimart_dev_customer`)**:
   - Đã bỏ `Version` khỏi `CustomerService` (commit `57ed7c8`), thay bằng cập nhật nguyên tử `ExecuteUpdateAsync` + kiểm tra idempotency trong transaction.
   - `Customers.PhoneNumber NOT NULL` được xử lý bằng code: bắt buộc SĐT khi đăng ký (`837dfd0`), `GetOrCreateMeAsync` trả **400** thay vì 500 với tài khoản cũ chưa có hồ sơ (`b85f7c3`).
