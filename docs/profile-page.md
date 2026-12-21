@@ -46,3 +46,17 @@
   - Form đổi mật khẩu (`PUT /api/auth/change-password`).
   - Điểm vào: liên kết `"Hồ sơ"` trên thanh điều hướng Customer.
 - **Hạn chế đã biết**: backend chưa có `POST /api/customers/me` nên tài khoản cũ (`testcust_162756@example.com`) chưa tự bổ sung SĐT trực tiếp tại `/profile` được; Admin/Cashier có thể tạo hồ sơ khách kèm SĐT qua trang `/customers`.
+
+---
+
+## 3. Kết quả kiểm tra thật & ảnh chụp CDP
+- **Sửa hồ sơ (`PUT /api/customers/me`)**: `customer@gmail.com` cập nhật thành công (`200`), đã hoàn tác về `Nguyễn Văn Khách` / `0900000004` / `170 An Dương Vương, TP. Quy Nhơn`.
+- **Đổi mật khẩu (`PUT /api/auth/change-password`)**: đã kiểm tra trên tài khoản thử `pwdtest_113118@example.com` (`200`), đăng nhập lại bằng mật khẩu mới thành công (`200`), đã vô hiệu hóa khách thử `#8` (`PATCH status`).
+- **Sửa lỗi 403 phát hiện qua CDP**: `OrderHistoryComponent` (`/orders`) đã chuyển sang gọi `GET /api/customers/me` (thay cho `/by-user/{id}` chỉ dành cho Admin/Cashier); `CatalogFacadeService` thêm tham số `includeStock` để `Customer` không gọi `/api/inventory/stock`.
+- **Ảnh chụp (`overflowX: false` toàn bộ)**:
+  - `docs/ui-parity/angular-profile-admin-1366.png` & `760.png` (shell backoffice `.bo-*`)
+  - `docs/ui-parity/angular-profile-cashier-1366.png` (shell backoffice `.bo-*`)
+  - `docs/ui-parity/angular-profile-stockkeeper-1366.png` (shell backoffice `.bo-*`)
+  - `docs/ui-parity/angular-profile-customer-1366.png` & `760.png` (layout storefront + thẻ thành viên Bạc)
+  - `docs/ui-parity/angular-profile-oldcust-1366.png` (banner cảnh báo `400` rõ ràng)
+  - `docs/ui-parity/angular-customer-orders-after-profile-1366.png`, `angular-oldcust-orders-1366.png`, `angular-customer-cart-reconciled-1366.png`
