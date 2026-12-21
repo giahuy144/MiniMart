@@ -188,6 +188,67 @@ export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
     ).pipe(delay(150));
   }
 
+  // GET /api/auth/me (profile demo)
+  if (req.method === 'GET' && req.url.endsWith('/api/auth/me')) {
+    const rawUser = localStorage.getItem('minimart_user');
+    const u = rawUser ? JSON.parse(rawUser) : {};
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: {
+          success: true,
+          message: 'OK (Demo)',
+          data: {
+            id: u.userId || 'demo-id',
+            username: u.username || 'demo',
+            fullName: u.fullName || 'Người dùng Demo',
+            email: u.email || 'demo@minimart.vn',
+            phoneNumber: u.phoneNumber || '0900000004',
+            role: u.role || 'Customer',
+            isActive: true,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        },
+      }),
+    ).pipe(delay(120));
+  }
+
+  // PUT /api/auth/profile & PUT /api/auth/change-password (demo)
+  if (req.method === 'PUT' && (req.url.endsWith('/api/auth/profile') || req.url.endsWith('/api/auth/change-password'))) {
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: { success: true, message: 'Đã cập nhật (Demo)', data: req.url.endsWith('/change-password') ? true : req.body },
+      }),
+    ).pipe(delay(120));
+  }
+
+  // GET/PUT /api/customers/me & history/orders (demo)
+  if (req.url.endsWith('/api/customers/me')) {
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: {
+          success: true,
+          message: 'OK (Demo)',
+          data: {
+            id: 1, userId: 'demo-cust', fullName: 'Nguyễn Văn Khách', phoneNumber: '0900000004',
+            email: 'customer@gmail.com', address: 'TP. Quy Nhơn', points: 120, totalSpent: 1200000,
+            tier: 'Bạc', isActive: true, createdAt: '2026-01-01T00:00:00Z',
+          },
+        },
+      }),
+    ).pipe(delay(120));
+  }
+  if (req.url.includes('/api/customers/me/points/history') || req.url.includes('/api/customers/me/orders')) {
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: { success: true, page: 1, pageSize: 10, totalItems: 0, totalPages: 0, data: [] },
+      }),
+    ).pipe(delay(120));
+  }
+
   // GET /api/orders
   if (req.method === 'GET' && req.url.includes('/api/orders')) {
     return of(

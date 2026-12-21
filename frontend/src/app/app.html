@@ -129,11 +129,13 @@
           </button>
 
           <div class="bo-user">
-            <span class="bo-avatar">{{ roleShortCode() }}</span>
-            <div class="bo-user-meta">
-              <strong>{{ auth.fullName() || roleLabel() }}</strong>
-              <span>{{ roleLabel() }}</span>
-            </div>
+            <a routerLink="/profile" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit" title="Hồ sơ cá nhân">
+              <span class="bo-avatar">{{ roleShortCode() }}</span>
+              <div class="bo-user-meta">
+                <strong>{{ auth.fullName() || roleLabel() }}</strong>
+                <span>{{ roleLabel() }}</span>
+              </div>
+            </a>
             <button
               type="button"
               class="bo-btn-icon bo-logout-btn"
@@ -217,6 +219,7 @@
             <a routerLink="/products" routerLinkActive="active">Sản phẩm</a>
             <a routerLink="/orders" routerLinkActive="active">Đơn hàng</a>
             <a routerLink="/cart" routerLinkActive="active">Giỏ hàng <b>{{ cart.itemCount() }}</b></a>
+            <a routerLink="/profile" routerLinkActive="active">Hồ sơ</a>
           }
         </nav>
         <div class="account">

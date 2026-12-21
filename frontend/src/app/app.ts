@@ -66,6 +66,7 @@ export class App {
 
   readonly pageTitle = computed(() => {
     const url = this.currentUrl().split('?')[0];
+    if (url === '/profile' || url.startsWith('/profile/')) return 'Hồ sơ cá nhân';
     const match = this.navItems.find((item) => url === item.path || url.startsWith(`${item.path}/`));
     return match?.label ?? 'MiniMart';
   });

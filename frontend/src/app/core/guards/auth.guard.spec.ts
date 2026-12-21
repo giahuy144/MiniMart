@@ -81,4 +81,31 @@ describe('Guards - ma trận phân quyền 28/28 và role chưa hỗ trợ', () 
     expect(clearSession).toHaveBeenCalledTimes(1);
     expect(result).toBe(true);
   });
+
+  for (const role of ['Admin', 'Cashier', 'Stockkeeper', 'Customer']) {
+    it(`authGuard cho phép ${role} truy cập /profile`, () => {
+      setupMockAuth(role, true);
+      const result = TestBed.runInInjectionContext(() =>
+        authGuard({} as ActivatedRouteSnapshot, { url: '/profile' } as RouterStateSnapshot),
+      );
+      expect(result).toBe(true);
+    });
+  }
+
+  it('authGuard chuyển guest từ /profile về /login?returnUrl=%2Fprofile', () => {
+    const { router } = setupMockAuth('', false);
+    const result = TestBed.runInInjectionContext(() =>
+      authGuard({} as ActivatedRouteSnapshot, { url: '/profile' } as RouterStateSnapshot),
+    );
+    expect(router.serializeUrl(result as UrlTree)).toBe('/login?returnUrl=%2Fprofile');
+  });
+
+  it('authGuard xoá phiên và chuyển role lạ từ /profile về /login?reason=unsupported-role', () => {
+    const { router, clearSession } = setupMockAuth('PromotionManager', true);
+    const result = TestBed.runInInjectionContext(() =>
+      authGuard({} as ActivatedRouteSnapshot, { url: '/profile' } as RouterStateSnapshot),
+    );
+    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(router.serializeUrl(result as UrlTree)).toBe('/login?reason=unsupported-role');
+  });
 });
