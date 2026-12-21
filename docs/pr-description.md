@@ -41,14 +41,28 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 # 3. Frontend (demoMode = false)
 cd frontend
 .\node_modules\.bin\ng.cmd build
-.\node_modules\.bin\ng.cmd test --watch=false   # 13/13 files, 71/71 tests PASS
+.\node_modules\.bin\ng.cmd test --watch=false   # 15/15 files, 74/74 tests PASS
 ```
 - **Tài khoản demo (mật khẩu `123456`)**: `admin@gmail.com`, `cashier@gmail.com`, `stock@gmail.com`, `customer@gmail.com`. `promo@gmail.com` bị chặn đúng thiết kế ở `/login`.
 
-## 5. Hạn chế đã biết & việc đồng đội cần lưu ý
+## 5. Thay đổi code chung của nhóm
+- **`authInterceptor` & `AuthService.handleAuthError`**:
+  - **401 Unauthorized**: giữ nguyên hành vi cũ (đăng xuất, xoá phiên và chuyển về `/login`).
+  - **403 Forbidden**: **KHÔNG đăng xuất** nữa; hiện toast tiếng Việt `"Bạn không có quyền thực hiện thao tác này"` (qua `ToastService`) và để lỗi tiếp tục trả về cho nơi gọi tự xử lý. Lý do: tránh bị đăng xuất nhầm khi một API phụ từ chối quyền. Đã thêm unit test trong `auth.interceptor.spec.ts`.
+  - Đã rà soát toàn bộ nơi dùng `status === 403` / `handleAuthError` / `logout()`: không còn component nào phụ thuộc vào hành vi cũ (các trang đều tự hiển thị thông báo tiếng Việt phù hợp khi nhận 403).
+
+## 6. Kết quả kiểm tra thống kê backend (CHỈ ĐỌC, không sửa code)
+- **`GET /api/orders/stats/best-selling`** và **`GET /api/orders/stats/revenue`**:
+  - Đã thử tạo đơn `ORD-20261221043929-C736C2` (3 × `productId=2`, tổng `15.000đ`), kiểm tra thấy số liệu tăng đúng, sau đó hủy đơn và kiểm tra lại thấy **cả hai endpoint đều đã loại trừ đơn đã hủy** đúng thiết kế.
+  - Xác nhận trong code tại `backend/src/OrderService/Controllers/OrdersController.cs` (hàm `BuildValidPaidOrdersQuery`, dòng **377–380**): lọc chặt `Where(o => (o.Status == "Confirmed" || o.Status == "Completed") && o.PaymentStatus == "Paid")`.
+  - *(Lưu ý nhỏ không thuộc phạm vi PR)*: `OrderDetails` chưa lưu giá vốn tại thời điểm bán nên `CostAmount` đang trả `null` (`OrdersController.cs:331`).
+
+## 7. Hạn chế đã biết & việc đồng đội cần lưu ý
+- **Customer `/products` không hiển thị tồn kho**: do role `Customer` không có quyền gọi `/api/inventory/stock`; trường hợp đặt vượt tồn sẽ bị backend từ chối với lỗi HTTP `400` kèm thông báo rõ ràng.
+- **Ảnh sản phẩm phụ thuộc Unsplash**: toàn bộ 5 sản phẩm thật dùng URL tuyệt đối `images.unsplash.com` (không phụ thuộc route Ocelot, nhưng cần Internet để tải; nếu lỗi/bị chặn mạng, lưới Customer đã có fallback `(error)` hiển thị khung minh hoạ, không vỡ layout).
+- **Tài khoản thử còn trong Auth DB dev** (không chạy lệnh xoá DB): `nophone1@example.com`, `dupphone1@example.com`, `custok_164710@example.com`, `testcust_162756@example.com`, `custok2_164743@example.com`, `pwdtest_113118@example.com` (các hồ sơ Customer tương ứng đã được vô hiệu hoá bằng `PATCH /status`).
 - DB dev cũ `minimart_dev_customer`: thiếu `Version` (đã gỡ khỏi code), `PhoneNumber NOT NULL` (đã bắt buộc SĐT ở đăng ký), có thể thiếu unique index `Customers.UserId` và `PointHistories (CustomerId, ReferenceId, TransactionType)` (chưa thêm `SELECT ... FOR UPDATE` do unit test dùng EF InMemory).
 - Backend chưa có `POST /api/customers/me` nên tài khoản cũ chưa có hồ sơ (`testcust_162756@example.com`) chỉ hiện thông báo rõ ở `/profile`.
 - **Role `PromotionManager`** chưa được hỗ trợ ở frontend theo quyết định đã chốt.
-- **Ảnh sản phẩm** hiện là URL tuyệt đối Unsplash (không phụ thuộc route Ocelot, nhưng cần Internet để tải).
 - **Docker/Production**: cần cấu hình biến môi trường `Services__CustomerServiceUrl` và `InternalApi__Key` cho `AuthService`.
 - **Lưu ý DB đồng đội**: nếu DB đã có cột `Customers.Version INT NOT NULL DEFAULT 1`, code mới vẫn chạy bình thường.
