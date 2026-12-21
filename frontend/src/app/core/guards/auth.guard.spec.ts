@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree, provideRouter } from '@angular/router';
-import { authGuard, guestGuard, roleGuard } from './auth.guard';
+import { authGuard, guestGuard, homeRedirectGuard, publicOrCustomerGuard, roleGuard } from './auth.guard';
 import { AuthService } from '../services/auth.service';
 import { routes } from '../../app.routes';
 
@@ -108,4 +108,33 @@ describe('Guards - ma trận phân quyền 28/28 và role chưa hỗ trợ', () 
     expect(clearSession).toHaveBeenCalledTimes(1);
     expect(router.serializeUrl(result as UrlTree)).toBe('/login?reason=unsupported-role');
   });
+
+  it('guest vào "/" được chuyển về /products', () => {
+    const { router } = setupMockAuth('', false);
+    const result = TestBed.runInInjectionContext(() =>
+      homeRedirectGuard({} as ActivatedRouteSnapshot, {} as RouterStateSnapshot),
+    );
+    expect(router.serializeUrl(result as UrlTree)).toBe('/products');
+  });
+
+  for (const path of ['products', 'cart']) {
+    it(`guest được phép truy cập /${path}`, () => {
+      setupMockAuth('', false);
+      const routeDef = routes.find((r) => r.path === path)!;
+      const result = TestBed.runInInjectionContext(() =>
+        publicOrCustomerGuard({ data: routeDef.data ?? {} } as ActivatedRouteSnapshot, { url: `/${path}` } as RouterStateSnapshot),
+      );
+      expect(result).toBe(true);
+    });
+  }
+
+  for (const path of ['orders', 'profile', 'reports', 'pos', 'inventory', 'back-orders', 'customers', 'promotions']) {
+    it(`guest truy cập /${path} bị chuyển về /login?returnUrl=%2F${path}`, () => {
+      const { router } = setupMockAuth('', false);
+      const result = TestBed.runInInjectionContext(() =>
+        authGuard({} as ActivatedRouteSnapshot, { url: `/${path}` } as RouterStateSnapshot),
+      );
+      expect(router.serializeUrl(result as UrlTree)).toBe(`/login?returnUrl=%2F${path}`);
+    });
+  }
 });

@@ -22,7 +22,7 @@ describe('ProductListComponent - Customer categories & fallback ảnh lỗi', ()
         provideRouter([]),
         provideHttpClient(),
         { provide: ToastService, useValue: { show: vi.fn() } },
-        { provide: AuthService, useValue: { userRole: () => 'Customer', fullName: () => 'Khách' } },
+        { provide: AuthService, useValue: { isLoggedIn: () => true, userRole: () => 'Customer', fullName: () => 'Khách' } },
         { provide: CatalogFacadeService, useValue: { load: () => of(sampleCatalog), refresh: () => of(sampleCatalog) } },
       ],
     }).compileComponents();
