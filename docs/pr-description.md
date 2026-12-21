@@ -41,7 +41,8 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 # 3. Frontend (demoMode = false)
 cd frontend
 .\node_modules\.bin\ng.cmd build
-.\node_modules\.bin\ng.cmd test --watch=false   # 15/15 files, 74/74 tests PASS
+- **`ng test --watch=false`**: **15/15 test files, 76/76 tests PASS**.
+- **Danh mục sản phẩm Customer (`/products`)**: đã sửa từ mảng cứng sang dữ liệu thật (`customerCategoryChips()`), hiển thị số đếm chính xác (`Tất cả (5)`, `Sữa & Sản phẩm từ sữa (1)`, `Mì ăn liền & Đồ khô (1)`, `Nước giải khát (2)`, `Bánh kẹo & Ăn vặt (1)`), ẩn danh mục rỗng (`Gia vị & Đồ hộp`), không gọi `/api/inventory/*`, chuẩn hoá so sánh không phân biệt hoa thường/dấu, fallback `"Chưa phân loại"`, cập nhật `category` trong `CartService.reconcileWithCatalog()`. Chi tiết: `docs/category-audit.md`.
 ```
 - **Tài khoản demo (mật khẩu `123456`)**: `admin@gmail.com`, `cashier@gmail.com`, `stock@gmail.com`, `customer@gmail.com`. `promo@gmail.com` bị chặn đúng thiết kế ở `/login`.
 
