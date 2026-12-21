@@ -17,6 +17,25 @@ export const authGuard: CanActivateFn = (route, state) => {
   return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
 };
 
+/**
+ * Cho phép khách chưa đăng nhập (guest) và Customer vào các trang storefront công khai (`/cart`, `/products`).
+ * Nhân viên nội bộ được kiểm tra theo danh sách roles nếu truyền trong `route.data['roles']`.
+ */
+export const publicOrCustomerGuard: CanActivateFn = (route) => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+
+  if (!auth.isLoggedIn()) return true;
+  if (!auth.isSupportedRole()) {
+    auth.clearSession();
+    return router.createUrlTree(['/login'], { queryParams: { reason: 'unsupported-role' } });
+  }
+  const allowedRoles = route.data['roles'] as string[] | undefined;
+  return !allowedRoles || allowedRoles.includes(auth.userRole())
+    ? true
+    : router.parseUrl(auth.homePathForRole());
+};
+
 export const guestGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
@@ -31,7 +50,10 @@ export const guestGuard: CanActivateFn = () => {
 export const homeRedirectGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  if (auth.isLoggedIn() && !auth.isSupportedRole()) {
+  if (!auth.isLoggedIn()) {
+    return router.parseUrl('/products');
+  }
+  if (!auth.isSupportedRole()) {
     auth.clearSession();
     return router.createUrlTree(['/login'], { queryParams: { reason: 'unsupported-role' } });
   }

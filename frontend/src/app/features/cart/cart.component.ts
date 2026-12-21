@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 import { CartService } from '../../core/services/cart.service';
 import { CatalogFacadeService } from '../../core/services/catalog-facade.service';
 import { ToastService } from '../../core/services/toast.service';
+import { AuthService } from '../../core/services/auth.service';
 import { environment } from '../../../environments/environment';
 
 @Component({
@@ -16,6 +17,7 @@ import { environment } from '../../../environments/environment';
 export class CartComponent implements OnInit {
   constructor(
     readonly cart: CartService,
+    readonly auth: AuthService,
     private readonly catalogFacade: CatalogFacadeService,
     private readonly toast: ToastService,
   ) {}

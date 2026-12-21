@@ -49,7 +49,9 @@ export class LoginComponent {
             this.errorMsg.set(UNSUPPORTED_ROLE_MESSAGE);
             return;
           }
-          this.router.navigateByUrl(this.auth.homePathForRole(r.data.role));
+          const rawReturn = this.route.snapshot.queryParamMap.get('returnUrl') || '';
+          const safeReturn = rawReturn.startsWith('/') && !rawReturn.startsWith('//') ? rawReturn : '';
+          this.router.navigateByUrl(safeReturn || this.auth.homePathForRole(r.data.role));
         } else this.errorMsg.set(r.message || 'Đăng nhập thất bại.');
       },
       error: (e) => {

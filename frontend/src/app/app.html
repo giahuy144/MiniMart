@@ -228,6 +228,10 @@
           <button class="mm-btn mm-btn-primary" type="button" (click)="auth.logout()">Đăng xuất</button>
         </div>
       } @else {
+        <nav>
+          <a routerLink="/products" routerLinkActive="active">Sản phẩm</a>
+          <a routerLink="/cart" routerLinkActive="active">Giỏ hàng <b>{{ cart.itemCount() }}</b></a>
+        </nav>
         <div class="account">
           <a routerLink="/login">Đăng nhập</a>
           <a routerLink="/register">Tạo tài khoản</a>

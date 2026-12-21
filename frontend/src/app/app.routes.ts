@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, homeRedirectGuard, roleGuard } from './core/guards/auth.guard';
+import { authGuard, guestGuard, homeRedirectGuard, publicOrCustomerGuard, roleGuard } from './core/guards/auth.guard';
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [homeRedirectGuard], children: [] },
   {
@@ -16,7 +16,7 @@ export const routes: Routes = [
   },
   {
     path: 'products',
-    canActivate: [authGuard, roleGuard], data: { roles: ['Customer', 'Cashier', 'Admin'] },
+    canActivate: [publicOrCustomerGuard], data: { roles: ['Customer', 'Cashier', 'Admin'] },
     loadComponent: () =>
       import('./features/products/product-list/product-list.component').then(
         (m) => m.ProductListComponent,
@@ -24,7 +24,7 @@ export const routes: Routes = [
   },
   {
     path: 'cart',
-    canActivate: [authGuard, roleGuard], data: { roles: ['Customer'] },
+    canActivate: [publicOrCustomerGuard], data: { roles: ['Customer'] },
     loadComponent: () => import('./features/cart/cart.component').then((m) => m.CartComponent),
   },
   {
