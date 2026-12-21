@@ -33,9 +33,12 @@
 ---
 
 ## 3. Quyết định thiết kế
-- **Giỏ hàng (`CartService`)**: dùng `minimart_cart` trên `localStorage`. Guest thêm/sửa/xoá sản phẩm thoải mái; khi bấm `"Đăng nhập để đặt hàng"` sẽ chuyển `/login?returnUrl=/cart`, sau đăng nhập quay lại `/cart` với giỏ còn nguyên. Khi gọi `logout()`, **giữ nguyên** giỏ guest không xoá dữ liệu trình duyệt trừ khi cần tách riêng; ở phiên đăng nhập sau không nhân đôi số lượng.
+- **Giỏ hàng (`CartService`) & riêng tư trên máy dùng chung**: dùng `minimart_cart` (storefront) và `minimart_pos_cart` (POS).
+  - Guest thêm/sửa/xoá sản phẩm thoải mái; khi bấm `"Đăng nhập để đặt hàng"` sẽ chuyển `/login?returnUrl=/cart`, sau đăng nhập quay lại `/cart` với giỏ còn nguyên.
+  - Khi người dùng bấm **Đăng xuất chủ động** (`AuthService.logout()`): **xoá cả `minimart_cart` và `minimart_pos_cart`** để người dùng kế tiếp không thấy giỏ hàng hoặc giỏ POS đang dở.
+  - Khi **hết phiên (`401`) trên trang công khai** (`clearSession()`): **giữ nguyên giỏ hàng** để khách không mất sản phẩm đã chọn.
 - **Navbar storefront cho guest**: hiển thị `Sản phẩm`, `Giỏ hàng (số lượng)`, `Đăng nhập`, `Tạo tài khoản`. Ẩn hoàn toàn `Đơn hàng`, `Hồ sơ`, tên/avatar và nút `Đăng xuất`.
-- **Chatbot**: `<app-chatbot />` hoạt động phía client (không gọi API yêu cầu token), giữ nguyên cho cả guest và người dùng đăng nhập.
+- **Chatbot**: `<app-chatbot />` hoạt động **100% phía client** (chỉ đọc `AuthService.userRole()` và `CartService`, **không gọi API nào**), nên khách chưa đăng nhập dùng được bình thường, không gây 401/403 hay toast lỗi.
 - **Hết phiên (401) trên trang công khai (`/products`, `/cart`)**: `authInterceptor` gọi `authService.clearSession()` (không chuyển trang), giữ người dùng tiếp tục xem trang như guest và hiện toast `"Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại"`. Trên trang cần đăng nhập, giữ nguyên hành vi đăng xuất về `/login`.
 - **403 Forbidden**: giữ nguyên không đăng xuất, chỉ hiện toast `"Bạn không có quyền thực hiện thao tác này"`.
 - **Tài khoản `PromotionManager`**: giữ nguyên chặn ở `/login` và xoá phiên khi F5.
@@ -43,4 +46,4 @@
 ---
 
 ## 4. Hạn chế đã biết
-- Chưa tách khoá `localStorage` giỏ hàng riêng theo từng `userId` (`minimart_cart_<userId>`) — dùng chung `minimart_cart` để giữ đơn giản và đảm bảo giỏ guest giữ nguyên sau khi đăng nhập.
+- Chưa tách khoá `localStorage` theo từng `userId`; đã giảm thiểu rủi ro riêng tư bằng cách xoá cả `minimart_cart` và `minimart_pos_cart` khi người dùng bấm đăng xuất chủ động.
