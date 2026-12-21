@@ -74,7 +74,7 @@ export class AuthService {
   }
 
   handleAuthError(error: HttpErrorResponse): void {
-    if (error.status === 401 || error.status === 403) {
+    if (error.status === 401) {
       this.logout();
     }
   }
