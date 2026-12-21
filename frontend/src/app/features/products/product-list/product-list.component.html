@@ -182,14 +182,14 @@
         aria-label="Tìm sản phẩm"
     /></label>
     <div class="category-list">
-      @for (c of categories; track c) {
+      @for (c of customerCategoryChips(); track c.label) {
         <button
           type="button"
           class="category-button"
-          [class.selected]="selectedCategory() === c"
-          (click)="selectedCategory.set(c)"
+          [class.selected]="selectedCategory() === c.label"
+          (click)="selectedCategory.set(c.label)"
         >
-          {{ c }}
+          {{ c.label }} ({{ c.count }})
         </button>
       }
     </div>

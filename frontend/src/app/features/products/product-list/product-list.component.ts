@@ -177,15 +177,45 @@ export class ProductListComponent {
   readonly sortBy = signal<'default' | 'price' | 'name'>('default');
   readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
+  readonly customerCategoryChips = computed<Array<{ label: string; count: number }>>(() => {
+    const source = !this.isDemoMode ? this.apiProducts() : this.products();
+    if (this.isDemoMode) {
+      return this.categories.map((label) => ({
+        label,
+        count: label === 'Tất cả' ? source.length : source.filter((p) => p.category === label).length,
+      }));
+    }
+    const counts = new Map<string, number>();
+    for (const p of source) {
+      const label = p.category?.trim() || 'Chưa phân loại';
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const chips: Array<{ label: string; count: number }> = [{ label: 'Tất cả', count: source.length }];
+    for (const [label, count] of counts.entries()) {
+      if (count > 0) chips.push({ label, count });
+    }
+    return chips;
+  });
+
   readonly filteredProducts = computed(() => {
     const source = !this.isDemoMode ? this.apiProducts() : this.products();
-    const q = this.search().trim().toLocaleLowerCase('vi');
-    return source.filter(
-      (p) =>
-        (this.selectedCategory() === 'Tất cả' || p.category === this.selectedCategory()) &&
-        (!q || `${p.name} ${p.category}`.toLocaleLowerCase('vi').includes(q)),
-    );
+    const q = this.normalizeCompare(this.search());
+    const sel = this.normalizeCompare(this.selectedCategory());
+    return source.filter((p) => {
+      const cat = this.normalizeCompare(p.category || 'Chưa phân loại');
+      const catMatch = sel === this.normalizeCompare('Tất cả') || cat === sel;
+      const qMatch = !q || this.normalizeCompare(`${p.name} ${p.category}`).includes(q);
+      return catMatch && qMatch;
+    });
   });
+
+  private normalizeCompare(value: string): string {
+    return (value || '')
+      .trim()
+      .toLocaleLowerCase('vi')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
   readonly boCategories = computed(() => {
     if (!this.isDemoMode) {
       return ['Tất cả', ...Array.from(new Set(this.apiProducts().map((p) => p.category)))];
@@ -234,6 +264,12 @@ export class ProductListComponent {
             description: p.description || '',
           }));
         this.apiProducts.set(mapped);
+        // Nếu danh mục đang chọn không còn tồn tại trong dữ liệu thật thì tự quay về "Tất cả"
+        if (this.selectedCategory() !== 'Tất cả') {
+          const sel = this.normalizeCompare(this.selectedCategory());
+          const exists = mapped.some((p) => this.normalizeCompare(p.category) === sel);
+          if (!exists) this.selectedCategory.set('Tất cả');
+        }
         if (!this.isBackoffice()) {
           const msg = this.cart.reconcileWithCatalog(items, 'customer');
           if (msg) this.toast.show(msg, 'info');

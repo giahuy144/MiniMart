@@ -111,7 +111,7 @@ export class CatalogFacadeService {
         sku: p.sku || `SP-${p.id}`,
         barcode: p.barcode || st?.barcode || '',
         name: p.name,
-        category: p.categoryName || 'Khác',
+        category: p.categoryName?.trim() || 'Chưa phân loại',
         categoryId: p.categoryId,
         unit: p.unit || 'Cái',
         price: p.sellingPrice,

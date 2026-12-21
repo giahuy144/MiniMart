@@ -64,7 +64,7 @@ export class CartService {
    * Trả về thông báo tiếng Việt nếu có thay đổi, ngược lại trả `null`.
    */
   reconcileWithCatalog(
-    catalog: Array<{ id: number; name: string; price: number; unit: string; imageUrl?: string; quantity: number | null }>,
+    catalog: Array<{ id: number; name: string; category?: string; price: number; unit: string; imageUrl?: string; quantity: number | null }>,
     target: 'customer' | 'pos' = 'customer',
   ): string | null {
     const current = target === 'pos' ? this.posStored() : this.stored();
@@ -82,12 +82,19 @@ export class CartService {
       }
       const maxQty = live.quantity !== null ? live.quantity : item.quantity;
       const qty = Math.min(item.quantity, maxQty);
-      if (qty !== item.quantity || live.price !== item.price || live.name !== item.name) {
+      const nextCategory = live.category?.trim() || item.category;
+      if (
+        qty !== item.quantity ||
+        live.price !== item.price ||
+        live.name !== item.name ||
+        nextCategory !== item.category
+      ) {
         adjusted = true;
       }
       next.push({
         ...item,
         name: live.name,
+        category: nextCategory,
         price: live.price,
         unit: live.unit,
         imageUrl: live.imageUrl || item.imageUrl,
