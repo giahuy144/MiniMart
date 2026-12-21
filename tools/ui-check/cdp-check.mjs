@@ -94,16 +94,18 @@ try {
     await cdpCall(ws, nextId++, 'Network.enable');
     await cdpCall(ws, nextId++, 'Network.setBlockedURLs', { urls });
   }
-  if (authData) {
+  const extraCart = process.env.CDP_SEED_CART || '';
+  const rawToken = process.env.CDP_RAW_TOKEN || '';
+  const rawUser = process.env.CDP_RAW_USER || '';
+  if (authData || extraCart || rawToken) {
     const origin = new URL(url).origin;
     await cdpCall(ws, nextId++, 'Page.navigate', { url: `${origin}/login` });
     await sleep(800);
-    const token = authData.accessToken || authData.token;
-    const storedUser = JSON.stringify({ ...authData, token });
-    const extraCart = process.env.CDP_SEED_CART || '';
+    const token = authData ? (authData.accessToken || authData.token) : rawToken;
+    const storedUser = authData ? JSON.stringify({ ...authData, token }) : rawUser;
     const injectExpr = `
-      localStorage.setItem('minimart_token', ${JSON.stringify(token)});
-      localStorage.setItem('minimart_user', ${JSON.stringify(storedUser)});
+      ${token ? `localStorage.setItem('minimart_token', ${JSON.stringify(token)});` : ''}
+      ${storedUser ? `localStorage.setItem('minimart_user', ${JSON.stringify(storedUser)});` : ''}
       ${extraCart ? `localStorage.setItem('minimart_cart', ${JSON.stringify(extraCart)});` : ''}
       'OK';
     `;
