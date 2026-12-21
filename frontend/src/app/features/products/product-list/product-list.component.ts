@@ -10,6 +10,7 @@ import { EmptyStateComponent } from '../../../shared/components/empty-state/empt
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { ToastService } from '../../../core/services/toast.service';
 import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
 import { environment } from '../../../../environments/environment';
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
@@ -161,15 +162,16 @@ export class ProductListComponent {
   readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
   readonly filteredProducts = computed(() => {
+    const source = !this.isDemoMode ? this.apiProducts() : this.products();
     const q = this.search().trim().toLocaleLowerCase('vi');
-    return this.products().filter(
+    return source.filter(
       (p) =>
         (this.selectedCategory() === 'Tất cả' || p.category === this.selectedCategory()) &&
         (!q || `${p.name} ${p.category}`.toLocaleLowerCase('vi').includes(q)),
     );
   });
   readonly boCategories = computed(() => {
-    if (!this.isDemoMode && this.isBackoffice()) {
+    if (!this.isDemoMode) {
       return ['Tất cả', ...Array.from(new Set(this.apiProducts().map((p) => p.category)))];
     }
     return this.categories;
@@ -192,27 +194,34 @@ export class ProductListComponent {
     readonly auth: AuthService,
     private readonly toast: ToastService,
     private readonly productApi: ProductApiService,
+    private readonly catalogFacade: CatalogFacadeService,
   ) {
-    if (!this.isDemoMode && this.isBackoffice()) {
+    if (!this.isDemoMode) {
       this.loadBackofficeProducts();
     }
   }
   private loadBackofficeProducts(): void {
     this.isLoadingApi.set(true);
-    this.productApi.getProducts(1, 200).subscribe({
-      next: (res) => {
-        const mapped: StoreProduct[] = (res.data ?? []).map((p: ProductApiDto) => ({
-          id: String(p.id),
-          name: p.name,
-          category: p.categoryName || 'Khác',
-          price: p.sellingPrice,
-          unit: p.unit || 'Cái',
-          mark: p.name.slice(0, 6).toUpperCase(),
-          tone: 'mint',
-          imageUrl: p.imageUrl || undefined,
-          description: p.description || '',
-        }));
+    this.catalogFacade.load().subscribe({
+      next: (items) => {
+        const mapped: StoreProduct[] = items
+          .filter((p) => !p.missingInProduct)
+          .map((p) => ({
+            id: String(p.id),
+            name: p.name,
+            category: p.category,
+            price: p.price,
+            unit: p.unit,
+            mark: p.name.slice(0, 6).toUpperCase(),
+            tone: 'mint',
+            imageUrl: p.imageUrl || undefined,
+            description: p.description || '',
+          }));
         this.apiProducts.set(mapped);
+        if (!this.isBackoffice()) {
+          const msg = this.cart.reconcileWithCatalog(items, 'customer');
+          if (msg) this.toast.show(msg, 'info');
+        }
         this.isLoadingApi.set(false);
       },
       error: (err) => {

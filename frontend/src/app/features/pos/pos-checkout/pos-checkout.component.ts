@@ -15,6 +15,7 @@ import { ProductApiDto, ProductApiService } from '../../../core/services/product
 import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
 import { PromotionApiService } from '../../../core/services/promotion-api.service';
 import { OrderApiDto, OrderApiService, OrderPaymentMethod } from '../../../core/services/order-api.service';
+import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
 import { forkJoin } from 'rxjs';
 
 interface DemoMember {
@@ -170,6 +171,7 @@ export class PosCheckoutComponent implements AfterViewInit {
     private readonly customerApi: CustomerApiService,
     private readonly promotionApi: PromotionApiService,
     private readonly orderApi: OrderApiService,
+    private readonly catalogFacade: CatalogFacadeService,
   ) {
     if (!this.isDemoMode) {
       this.loadCatalogFromApi();
@@ -571,6 +573,8 @@ export class PosCheckoutComponent implements AfterViewInit {
             this.cashGiven.set(null);
             this.busy.set(false);
             this.activeModal.set('receipt');
+            this.catalogFacade.invalidate();
+            this.loadCatalogFromApi();
             this.showNotice('success', `Đã thanh toán đơn ${dto.orderNumber} (${this.money(dto.totalAmount)}).`);
           },
           error: (err) => {

@@ -100,9 +100,9 @@
             <app-icon name="arrow" [size]="14" />
           </a>
         </div>
-        @if (lowStockAlerts.length > 0) {
+        @if (displayLowStockAlerts().length > 0) {
           <div class="alert-list">
-            @for (al of lowStockAlerts; track al.sku) {
+            @for (al of displayLowStockAlerts(); track al.sku) {
               <div class="alert-row">
                 <div class="alert-thumb">
                   <app-pack-illustration [name]="al.name" />

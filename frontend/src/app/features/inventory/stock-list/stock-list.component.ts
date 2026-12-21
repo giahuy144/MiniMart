@@ -9,6 +9,7 @@ import { EmptyStateComponent } from '../../../shared/components/empty-state/empt
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 import { ToastService } from '../../../core/services/toast.service';
 import { InventoryApiService, StockApiDto } from '../../../core/services/inventory-api.service';
+import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { environment } from '../../../../environments/environment';
 
@@ -120,6 +121,7 @@ export class StockListComponent {
   constructor(
     private readonly toast: ToastService,
     private readonly inventoryApi: InventoryApiService,
+    private readonly catalogFacade: CatalogFacadeService,
     private readonly auth: AuthService,
   ) {
     if (!this.isDemoMode) {
@@ -130,9 +132,20 @@ export class StockListComponent {
   private loadStockFromApi(): void {
     this.isLoading.set(true);
     this.errorMsg.set('');
-    this.inventoryApi.getStock().subscribe({
-      next: (res) => {
-        const mapped = (res.data ?? []).map((s: StockApiDto) => this.mapStockDto(s));
+    this.catalogFacade.refresh().subscribe({
+      next: (items) => {
+        const mapped: StockItem[] = items.map((c) => ({
+          id: String(c.id),
+          sku: c.sku,
+          name: c.missingInProduct ? `${c.name} (thiếu SP)` : c.name,
+          category: c.missingInInventory ? `${c.category} (thiếu kho)` : c.category,
+          quantity: c.quantity ?? 0,
+          unit: c.unit,
+          minimum: c.minStockLevel,
+          updatedAt: new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+          costPrice: c.costPrice,
+          sellPrice: c.price,
+        }));
         this.items.set(mapped);
         this.isLoading.set(false);
       },
