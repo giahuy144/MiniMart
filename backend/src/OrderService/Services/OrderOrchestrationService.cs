@@ -49,6 +49,10 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         {
             return ApiResponse<OrderDto>.Fail("Đơn hàng phải có ít nhất 1 sản phẩm.");
         }
+        if (request.Items.Any(i => i.Quantity <= 0 || i.Quantity > 1000))
+        {
+            return ApiResponse<OrderDto>.Fail("Số lượng mỗi sản phẩm phải từ 1 đến 1.000.");
+        }
 
         var normalizedPaymentMethod = NormalizePaymentMethod(request.PaymentMethod);
         if (normalizedPaymentMethod is null)
@@ -391,6 +395,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
     {
         var order = await _context.Orders
             .Include(o => o.Details)
+            .Include(o => o.Payments)
             .FirstOrDefaultAsync(o => o.Id == orderId, cancellationToken);
 
         if (order is null)
@@ -459,6 +464,14 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         }
 
         order.Status = "Cancelled";
+        if (order.PaymentStatus == "Paid")
+        {
+            order.PaymentStatus = "Refunded";
+            foreach (var p in order.Payments.Where(x => x.Status == "Success"))
+            {
+                p.Status = "Refunded";
+            }
+        }
         order.Notes = string.IsNullOrWhiteSpace(order.Notes)
             ? $"Đã hủy đơn: {normalizedReason}"
             : $"{order.Notes} | Đã hủy đơn: {normalizedReason}";
