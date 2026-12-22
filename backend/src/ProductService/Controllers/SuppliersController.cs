@@ -37,11 +37,17 @@ public class SuppliersController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<ApiResponse<SupplierDto>>> CreateSupplier([FromBody] SupplierDto dto)
+    public async Task<ActionResult<ApiResponse<SupplierDto>>> CreateSupplier([FromBody] SupplierDto? dto)
     {
+        if (dto == null || string.IsNullOrWhiteSpace(dto.Name))
+        {
+            return BadRequest(ApiResponse<SupplierDto>.Fail("Tên nhà cung cấp không được để trống."));
+        }
+
+        var trimmedName = dto.Name.Trim();
         var supplier = new Supplier
         {
-            Name = dto.Name.Trim(),
+            Name = trimmedName,
             ContactPerson = dto.ContactPerson,
             PhoneNumber = dto.PhoneNumber,
             Email = dto.Email,
@@ -52,6 +58,7 @@ public class SuppliersController : ControllerBase
         await _context.SaveChangesAsync();
 
         dto.Id = supplier.Id;
+        dto.Name = trimmedName;
         return Ok(ApiResponse<SupplierDto>.Ok(dto, "Thêm nhà cung cấp thành công."));
     }
 }
