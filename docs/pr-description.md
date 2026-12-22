@@ -99,10 +99,26 @@ Hoặc dùng `dotnet user-secrets` cho môi trường cá nhân.
 
 ## 6. Kết quả kiểm tra sau merge `origin/dev`
 - `dotnet build backend/MiniMart.sln`: **PASS (0 Error, 0 Warning)**
-- `dotnet test backend/MiniMart.sln --no-build`: **PASS (52/52)** — `CustomerService.Tests` 27/27, `ReportService.Tests` 16/16, `OrderService.Tests` 5/5, `InventoryService.Tests` 2/2, `ProductService.Tests` 1/1, `PromotionService.Tests` 1/1
-- `npx ng build --configuration production`: **PASS (0 Error, 0 Warning)**
+- `dotnet test backend/MiniMart.sln --no-build`: **PASS (57/57)** — `CustomerService.Tests` 27/27, `ReportService.Tests` 16/16, `ProductService.Tests` 6/6 (gồm 5 test mới cho `SuppliersController`), `OrderService.Tests` 5/5, `InventoryService.Tests` 2/2, `PromotionService.Tests` 1/1
+- `npx ng build --configuration production`: **PASS (0 Error, 0 Warning, Initial `415.39 kB`)**
 - `npx ng test --watch=false`: **PASS (15/15 test files, 90/90 tests)**
-- Chạy live 8 service + `cdp-check.mjs`: **CHƯA CHẠY ĐƯỢC** vì dịch vụ MySQL local (`wampmysqld64`) đang dừng và không có quyền admin để tự khởi động.
+- **Chạy live 8 service (cổng 5000–5007, `--no-build`, `ProductService` override `ConnectionStrings__DefaultConnection` mật khẩu rỗng qua biến môi trường phiên):**
+  - Cả 8 service khởi động **PASS** (0 byte stderr, không lỗi `ImageUrl longtext` hay `MySqlConnector 2.6.1`).
+  - `GET /api/products` (guest): **200** (5 sản phẩm, `imageUrl` đầy đủ 63–66 ký tự, không cắt).
+  - `GET /api/products/1`, `/api/products/barcode/8934673123456`: **200**.
+  - `GET /api/products/categories`: **200** (`productCount=0`, lỗi backend cũ ngoài phạm vi). `GET /api/categories`: **200** (`1, 1, 2, 1, 0`).
+  - `GET /api/products/by-ids?ids=1,2`: **401** khi không có key, **200** (2 SP) khi gọi nội bộ kèm `X-Internal-Key`.
+  - `GET /api/reports/best-selling` và `/api/reports/inventory` (Admin): **200** (phân giải đúng tên/danh mục từ `by-ids`).
+  - Đăng nhập 4 tài khoản demo (`admin`, `cashier`, `stock`, `customer`): **4/4 200 OK**.
+  - `POST /api/suppliers`: tên rỗng/khoảng trắng → **400** `"Tên nhà cung cấp không được để trống."`; tên `"  NCC Kiem Thu Merge  "` → **200**, đã Trim thành `"NCC Kiem Thu Merge"` (`id=5`).
+  - CRUD sản phẩm Admin (`POST`/`PUT`/`DELETE /api/products`): **201 / 200 / 200** (đã xoá `id=6`).
+  - Luồng đặt/huỷ đơn đầu-cuối (`POST /api/orders` bằng Cashier + khách `#2` + mã `CHAOMUNG` + `2×p1`): **200** (điểm `35 → 37`, chi tiêu `350000 → 370000`, tồn kho `44 → 42`); huỷ đơn **200** (hoàn về đúng `35`, `350000`, `44`).
+  - Đăng ký Customer mới có SĐT (`mergetest_682117@example.com`, `0912682117`): **201**, đăng nhập gọi `/api/customers/me` **200** (`id=10`, đúng SĐT), đã vô hiệu hoá bằng `PATCH /status`.
+- **Kiểm tra UI bằng `cdp-check.mjs` (`demoMode = false`, 1366×900):** chụp 7 ảnh `docs/ui-parity/angular-after-dev-merge-*.png` (Customer `/products`, Guest `/products`, Guest `/cart`, Admin `/products`, Cashier `/pos`, Stockkeeper `/inventory`, Admin `/profile`). Tất cả **overflowX: false**, giao diện khớp với trước merge.
+- **Dữ liệu thử không dọn được qua API (chỉ ghi nhận, không sửa DB trực tiếp):**
+  - Nhà cung cấp `id=5` (`"NCC Kiem Thu Merge"`) do `SuppliersController` chưa có endpoint `DELETE`.
+  - Tài khoản Auth `mergetest_682117@example.com` (hồ sơ Customer `#10` đã vô hiệu hoá).
+  - Đơn hàng thử `ORD-20261222033800-FCA902` (đã huỷ và hoàn tài nguyên đầy đủ).
 
 ## 7. Hạn chế đã biết & lỗi backend ngoài phạm vi
 - **DB dev cũ `minimart_dev_customer`**: lệch schema cũ (`Version` đã bỏ khỏi code), `PhoneNumber NOT NULL`, có thể thiếu unique index `Customers.UserId` và `PointHistories (CustomerId, ReferenceId, TransactionType)`.
