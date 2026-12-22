@@ -23,8 +23,12 @@ import { ProductApiDto, ProductApiService } from '../../../core/services/product
 import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
 import { PromotionApiService } from '../../../core/services/promotion-api.service';
 import { OrderApiDto, OrderApiService, OrderPaymentMethod } from '../../../core/services/order-api.service';
-import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
-import { forkJoin } from 'rxjs';
+import { CatalogFacadeService, CatalogItem, InventoryStockStatus } from '../../../core/services/catalog-facade.service';
+
+interface PosCatalogProduct extends DemoCatalogProduct {
+  stockQuantity?: number;
+  stockStatus: InventoryStockStatus;
+}
 
 interface DemoMember {
   id?: number;
@@ -110,7 +114,11 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly isDemoMode = environment.demoMode;
   readonly isLoadingCatalog = signal(false);
   readonly catalogError = signal('');
-  readonly catalog = signal<DemoCatalogProduct[]>(this.isDemoMode ? DEMO_CATALOG_PRODUCTS : []);
+  readonly catalog = signal<PosCatalogProduct[]>(
+    this.isDemoMode
+      ? DEMO_CATALOG_PRODUCTS.map((p) => ({ ...p, stockQuantity: 99, stockStatus: 'IN_STOCK' as const }))
+      : [],
+  );
   readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
   readonly scanning = signal(false);
   readonly showCamera = signal(false);
@@ -284,16 +292,18 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   private loadCatalogFromApi(): void {
     this.isLoadingCatalog.set(true);
     this.catalogError.set('');
-    forkJoin({
-      products: this.productApi.getProducts(1, 200),
-      categories: this.productApi.getCategories(),
-    }).subscribe({
-      next: ({ products }) => {
-        const mapped = (products.data ?? [])
-          .filter((p: ProductApiDto) => !p.status || p.status.toLowerCase() === 'active')
-          .map((p: ProductApiDto) => this.mapApiProduct(p));
+    this.catalogFacade.load(true, true).subscribe({
+      next: (items: CatalogItem[]) => {
+        const mapped = items
+          .filter((p) => !p.missingInProduct && (!p.status || p.status.toLowerCase() === 'active'))
+          .map((p) => this.mapCatalogItem(p));
         this.catalog.set(mapped);
         this.isLoadingCatalog.set(false);
+        const facadeErr = this.catalogFacade.error();
+        if (facadeErr) {
+          this.catalogError.set(facadeErr);
+          this.toast.show(facadeErr, 'danger');
+        }
       },
       error: (err) => {
         this.isLoadingCatalog.set(false);
@@ -304,14 +314,14 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  private mapApiProduct(p: ProductApiDto): DemoCatalogProduct {
+  private mapCatalogItem(p: CatalogItem): PosCatalogProduct {
     return {
       id: String(p.id),
       sku: p.sku || `SP-${p.id}`,
       barcode: p.barcode || '',
       name: p.name,
-      category: p.categoryName || 'Khác',
-      price: p.sellingPrice,
+      category: p.category || 'Khác',
+      price: p.price,
       unit: p.unit || 'Cái',
       mark: p.name.slice(0, 6).toUpperCase(),
       tone: 'mint',
@@ -320,6 +330,8 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       soldToday: 0,
       sold7d: 0,
       sold30d: 0,
+      stockQuantity: p.quantity ?? undefined,
+      stockStatus: p.stockStatus,
     };
   }
 
@@ -340,6 +352,27 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
         error: () => this.apiSuggestions.set([]),
       });
     });
+  }
+
+  isSellable(product: PosCatalogProduct): boolean {
+    if (this.isDemoMode) return true;
+    return product.stockStatus === 'IN_STOCK' && (product.stockQuantity ?? 0) > 0;
+  }
+
+  stockBadgeLabel(product: PosCatalogProduct): string {
+    switch (product.stockStatus) {
+      case 'IN_STOCK':
+        return `Còn ${product.stockQuantity}`;
+      case 'OUT_OF_STOCK':
+        return 'Hết hàng';
+      case 'NO_INVENTORY_RECORD':
+        return 'Chưa nhập kho';
+      case 'NEGATIVE_STOCK':
+        return 'Tồn kho lỗi';
+      case 'UNKNOWN':
+      default:
+        return 'Không xác định tồn kho';
+    }
   }
 
   ngAfterViewInit(): void {
@@ -491,6 +524,12 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
+    if (result.stockQuantity == null || result.stockQuantity <= 0) {
+      this.showNotice('warning', `Không thể thêm "${result.product.name}": chưa có tồn kho khả dụng.`);
+      this.focusBarcode();
+      return;
+    }
+
     const added = this.cart.addScannedToPos(result.cartProduct);
     if (!added.ok) {
       this.showNotice('warning', added.message ?? 'Không thể thêm sản phẩm vào đơn.');
@@ -516,7 +555,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private handleDemoScan(barcode: string): void {
-    const demo = DEMO_CATALOG_PRODUCTS.find(
+    const demo = this.catalog().find(
       (p) =>
         p.barcode === barcode ||
         p.sku.toLowerCase() === barcode.toLowerCase() ||
@@ -532,7 +571,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
 
   pickSuggestion(suggestion: PosSuggestion): void {
     if (this.isDemoMode) {
-      const demo = DEMO_CATALOG_PRODUCTS.find((p) => p.id === suggestion.key);
+      const demo = this.catalog().find((p) => p.id === suggestion.key);
       if (demo) this.addProductToPos(demo);
       return;
     }
@@ -723,7 +762,12 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     this.sortBy.set('default');
   }
 
-  addProductToPos(product: StoreProduct): void {
+  addProductToPos(product: PosCatalogProduct): void {
+    if (!this.isSellable(product)) {
+      this.showNotice('warning', `Không thể thêm "${product.name}": ${this.stockBadgeLabel(product)}.`);
+      this.focusBarcode();
+      return;
+    }
     const result = this.cart.addScannedToPos(product);
     if (!result.ok) {
       this.showNotice('warning', result.message ?? 'Không thể thêm sản phẩm vào đơn.');
@@ -753,6 +797,20 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   setQuantity(id: string, quantity: number): void {
+    if (!this.isDemoMode && quantity > 0) {
+      const product = this.catalog().find((p) => p.id === id);
+      if (product) {
+        if (!this.isSellable(product)) {
+          this.showNotice('warning', `Không thể bán "${product.name}": ${this.stockBadgeLabel(product)}.`);
+          return;
+        }
+        if (product.stockQuantity != null && quantity > product.stockQuantity) {
+          this.showNotice('warning', `"${product.name}" chỉ còn ${product.stockQuantity} ${product.unit} trong kho.`);
+          this.cart.setPosQuantity(id, product.stockQuantity);
+          return;
+        }
+      }
+    }
     const result = this.cart.setPosQuantity(id, quantity);
     if (!result.ok) {
       this.showNotice('warning', result.message ?? 'Không thể cập nhật số lượng.');

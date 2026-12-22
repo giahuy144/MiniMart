@@ -1,8 +1,15 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, catchError, forkJoin, map, of, tap } from 'rxjs';
+import { EMPTY, Observable, catchError, expand, forkJoin, map, of, reduce, shareReplay, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ProductApiDto, ProductApiService } from './product-api.service';
+import { PagedApiResponse, ProductApiDto, ProductApiService } from './product-api.service';
 import { InventoryApiService, StockApiDto } from './inventory-api.service';
+
+export type InventoryStockStatus =
+  | 'IN_STOCK'
+  | 'OUT_OF_STOCK'
+  | 'NO_INVENTORY_RECORD'
+  | 'NEGATIVE_STOCK'
+  | 'UNKNOWN';
 
 export interface CatalogItem {
   id: number;
@@ -18,11 +25,14 @@ export interface CatalogItem {
   description: string;
   status: string;
   quantity: number | null;
+  stockStatus: InventoryStockStatus;
   minStockLevel: number;
   isLowStock: boolean;
   missingInInventory: boolean;
   missingInProduct: boolean;
 }
+
+const BACKEND_MAX_PAGE_SIZE = 100;
 
 /**
  * Chuẩn hoá URL ảnh sản phẩm dùng chung:
@@ -38,9 +48,20 @@ export function resolveProductImageUrl(url?: string | null): string {
   return `${environment.apiUrl}/${raw}`;
 }
 
+export function computeStockStatus(
+  stock: StockApiDto | undefined,
+  hasStockResponse: boolean,
+): InventoryStockStatus {
+  if (!hasStockResponse) return 'UNKNOWN';
+  if (!stock) return 'NO_INVENTORY_RECORD';
+  if (stock.quantity < 0) return 'NEGATIVE_STOCK';
+  if (stock.quantity === 0) return 'OUT_OF_STOCK';
+  return 'IN_STOCK';
+}
+
 /**
- * Facade duy nhất ghép dữ liệu `ProductService` và `InventoryService` theo `productId`
- * khi `environment.demoMode === false`, có cache nhẹ và hàm `refresh()`.
+ * Facade duy nhất ghép dữ liệu `ProductService` (phân trang đầy đủ, pageSize <= 100)
+ * và `InventoryService` theo `productId` khi `environment.demoMode === false`.
  */
 @Injectable({ providedIn: 'root' })
 export class CatalogFacadeService {
@@ -51,40 +72,52 @@ export class CatalogFacadeService {
   readonly loading = signal(false);
   readonly error = signal('');
   private loadedOnce = false;
+  private inflight$?: Observable<CatalogItem[]>;
 
   load(force = false, includeStock = true): Observable<CatalogItem[]> {
     if (!force && this.loadedOnce && this.items().length > 0) {
       return of(this.items());
     }
+    if (!force && this.inflight$) {
+      return this.inflight$;
+    }
 
     this.loading.set(true);
     this.error.set('');
 
-    return forkJoin({
-      products: this.productApi.getProducts(1, 200).pipe(
-        catchError((err) => {
-          this.error.set(err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.');
-          return of(null);
-        }),
-      ),
-      stock: includeStock
-        ? this.inventoryApi.getStock().pipe(catchError(() => of(null)))
-        : of(null),
-    }).pipe(
+    const products$ = this.fetchAllProducts(BACKEND_MAX_PAGE_SIZE).pipe(
+      catchError((err) => {
+        this.error.set(err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.');
+        return of(null);
+      }),
+    );
+
+    const stock$ = includeStock
+      ? this.inventoryApi.getStock().pipe(
+          catchError(() => of(null)),
+        )
+      : of(null);
+
+    const req$ = forkJoin({ products: products$, stock: stock$ }).pipe(
       map(({ products, stock }) => {
-        const prodList = products?.data ?? [];
-        const stockList = stock?.data ?? [];
-        if (!products && !stock) {
+        if (!products) {
           return [];
         }
-        return this.merge(prodList, stockList, !!stock);
+        const hasStockResponse = includeStock && stock !== null && Array.isArray(stock.data);
+        const stockList = hasStockResponse ? stock.data! : [];
+        return this.merge(products, stockList, hasStockResponse);
       }),
       tap((merged) => {
         this.items.set(merged);
         this.loadedOnce = !this.error();
         this.loading.set(false);
+        this.inflight$ = undefined;
       }),
+      shareReplay(1),
     );
+
+    this.inflight$ = req$;
+    return req$;
   }
 
   refresh(): Observable<CatalogItem[]> {
@@ -93,6 +126,47 @@ export class CatalogFacadeService {
 
   invalidate(): void {
     this.loadedOnce = false;
+    this.inflight$ = undefined;
+  }
+
+  /**
+   * Tải toàn bộ trang từ `GET /api/products?page={n}&pageSize=100`, khử trùng theo `id`.
+   * Nếu một trang sau lỗi, lỗi được truyền lên để không hiển thị dữ liệu thiếu âm thầm.
+   */
+  fetchAllProducts(pageSize = BACKEND_MAX_PAGE_SIZE): Observable<ProductApiDto[]> {
+    const safeSize = Math.min(Math.max(1, pageSize), BACKEND_MAX_PAGE_SIZE);
+
+    return this.productApi.getProducts(1, safeSize).pipe(
+      expand((res: PagedApiResponse<ProductApiDto>) => {
+        const items = res.data ?? [];
+        const currentPage = res.page ?? 1;
+        const totalPages = res.totalPages;
+        const totalItems = res.totalItems;
+
+        if (items.length === 0) {
+          return EMPTY;
+        }
+        if (typeof totalPages === 'number' && totalPages > 0) {
+          return currentPage < totalPages ? this.productApi.getProducts(currentPage + 1, safeSize) : EMPTY;
+        }
+        if (typeof totalItems === 'number' && totalItems >= 0) {
+          return currentPage * safeSize < totalItems
+            ? this.productApi.getProducts(currentPage + 1, safeSize)
+            : EMPTY;
+        }
+        return items.length === safeSize ? this.productApi.getProducts(currentPage + 1, safeSize) : EMPTY;
+      }),
+      reduce((acc, res) => {
+        for (const p of res.data ?? []) {
+          if (!acc.seen.has(p.id)) {
+            acc.seen.add(p.id);
+            acc.list.push(p);
+          }
+        }
+        return acc;
+      }, { seen: new Set<number>(), list: [] as ProductApiDto[] }),
+      map((acc) => acc.list),
+    );
   }
 
   private merge(products: ProductApiDto[], stocks: StockApiDto[], hasStockResponse: boolean): CatalogItem[] {
@@ -106,6 +180,7 @@ export class CatalogFacadeService {
     for (const p of products) {
       seen.add(p.id);
       const st = stockById.get(p.id);
+      const stockStatus = computeStockStatus(st, hasStockResponse);
       merged.push({
         id: p.id,
         sku: p.sku || `SP-${p.id}`,
@@ -119,10 +194,11 @@ export class CatalogFacadeService {
         imageUrl: resolveProductImageUrl(p.imageUrl),
         description: p.description || '',
         status: p.status || 'Active',
-        quantity: st ? st.quantity : (hasStockResponse ? 0 : null),
+        quantity: st ? st.quantity : null,
+        stockStatus,
         minStockLevel: st?.minStockLevel ?? 10,
         isLowStock: st ? (st.isLowStock || st.quantity <= st.minStockLevel) : false,
-        missingInInventory: hasStockResponse && !st,
+        missingInInventory: stockStatus === 'NO_INVENTORY_RECORD',
         missingInProduct: false,
       });
     }
@@ -142,6 +218,7 @@ export class CatalogFacadeService {
         description: '',
         status: 'MissingProduct',
         quantity: st.quantity,
+        stockStatus: computeStockStatus(st, true),
         minStockLevel: st.minStockLevel,
         isLowStock: st.isLowStock || st.quantity <= st.minStockLevel,
         missingInInventory: false,
