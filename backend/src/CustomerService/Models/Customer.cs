@@ -12,7 +12,6 @@ public class Customer
     public decimal TotalSpent { get; set; } = 0;
     public string Tier { get; set; } = "Thường"; // Thường, Bạc, Vàng, Kim Cương
     public bool IsActive { get; set; } = true;
-    public int Version { get; set; } = 1; // Concurrency token tương thích MySQL/Pomelo
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<PointHistory> PointHistories { get; set; } = new List<PointHistory>();

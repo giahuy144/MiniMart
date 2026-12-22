@@ -42,7 +42,8 @@ export class OrderHistoryComponent implements OnInit {
   ngOnInit(): void {
     const userId = this.auth.currentUser()?.userId;
     if (!userId) { this.fail('Không tìm thấy thông tin tài khoản. Vui lòng đăng nhập lại.'); return; }
-    this.http.get<CustomerResponse>(`${environment.apiUrl}/api/customers/by-user/${encodeURIComponent(userId)}`)
+    // Customer sử dụng /api/customers/me (endpoint by-user chỉ dành cho Admin/Cashier/Internal)
+    this.http.get<CustomerResponse>(`${environment.apiUrl}/api/customers/me`)
       .subscribe({
         next: (customer) => {
           if (!customer.success || !customer.data) { this.orders.set([]); this.loading.set(false); return; }
@@ -54,6 +55,9 @@ export class OrderHistoryComponent implements OnInit {
         },
         error: (response) => {
           if (response.status === 404) { this.orders.set([]); this.loading.set(false); }
+          else if (response.status === 400 || response.status === 409) {
+            this.fail(response?.error?.message || 'Hồ sơ khách hàng chưa có số điện thoại, vui lòng bổ sung.');
+          }
           else this.fail('Không thể tải thông tin khách hàng. Vui lòng thử lại sau.');
         },
       });

@@ -120,8 +120,23 @@ export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
   if (req.method === 'POST' && req.url.endsWith('/api/auth/register')) {
     const body = (req.body || {}) as RegisterRequest;
     const email = (body.email || '').trim().toLowerCase();
-    const existing = getDemoUsers().find((u) => u.email.toLowerCase() === email);
+    const phone = (body.phoneNumber || '').trim();
 
+    if (!phone || !/^(\+84|0)[0-9]{8,10}$/.test(phone)) {
+      return of(
+        new HttpResponse({
+          status: 200,
+          body: {
+            success: false,
+            message: 'Số điện thoại không đúng định dạng (ví dụ: 0901234567 hoặc +84901234567).',
+            data: null,
+          },
+        }),
+      ).pipe(delay(200));
+    }
+
+    const users = getDemoUsers();
+    const existing = users.find((u) => u.email.toLowerCase() === email);
     if (existing) {
       return of(
         new HttpResponse({
@@ -131,12 +146,22 @@ export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
       ).pipe(delay(200));
     }
 
+    const duplicatePhone = users.find((u) => (u.phoneNumber || '').trim() === phone);
+    if (duplicatePhone) {
+      return of(
+        new HttpResponse({
+          status: 200,
+          body: { success: false, message: 'Số điện thoại này đã được đăng ký.', data: null },
+        }),
+      ).pipe(delay(200));
+    }
+
     const newUser: DemoUserRecord = {
       id: `demo-user-${Date.now()}`,
       username: body.username?.trim() || email.split('@')[0] || 'user',
       fullName: body.fullName?.trim() || 'Khách hàng mới',
       email,
-      phoneNumber: body.phoneNumber?.trim() || '',
+      phoneNumber: phone,
       role: 'Customer',
       isActive: true,
       createdAt: new Date().toISOString(),
@@ -161,6 +186,67 @@ export const demoMockInterceptor: HttpInterceptorFn = (req, next) => {
         body: { success: true, data: { id: 1 } },
       }),
     ).pipe(delay(150));
+  }
+
+  // GET /api/auth/me (profile demo)
+  if (req.method === 'GET' && req.url.endsWith('/api/auth/me')) {
+    const rawUser = localStorage.getItem('minimart_user');
+    const u = rawUser ? JSON.parse(rawUser) : {};
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: {
+          success: true,
+          message: 'OK (Demo)',
+          data: {
+            id: u.userId || 'demo-id',
+            username: u.username || 'demo',
+            fullName: u.fullName || 'Người dùng Demo',
+            email: u.email || 'demo@minimart.vn',
+            phoneNumber: u.phoneNumber || '0900000004',
+            role: u.role || 'Customer',
+            isActive: true,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        },
+      }),
+    ).pipe(delay(120));
+  }
+
+  // PUT /api/auth/profile & PUT /api/auth/change-password (demo)
+  if (req.method === 'PUT' && (req.url.endsWith('/api/auth/profile') || req.url.endsWith('/api/auth/change-password'))) {
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: { success: true, message: 'Đã cập nhật (Demo)', data: req.url.endsWith('/change-password') ? true : req.body },
+      }),
+    ).pipe(delay(120));
+  }
+
+  // GET/PUT /api/customers/me & history/orders (demo)
+  if (req.url.endsWith('/api/customers/me')) {
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: {
+          success: true,
+          message: 'OK (Demo)',
+          data: {
+            id: 1, userId: 'demo-cust', fullName: 'Nguyễn Văn Khách', phoneNumber: '0900000004',
+            email: 'customer@gmail.com', address: 'TP. Quy Nhơn', points: 120, totalSpent: 1200000,
+            tier: 'Bạc', isActive: true, createdAt: '2026-01-01T00:00:00Z',
+          },
+        },
+      }),
+    ).pipe(delay(120));
+  }
+  if (req.url.includes('/api/customers/me/points/history') || req.url.includes('/api/customers/me/orders')) {
+    return of(
+      new HttpResponse({
+        status: 200,
+        body: { success: true, page: 1, pageSize: 10, totalItems: 0, totalPages: 0, data: [] },
+      }),
+    ).pipe(delay(120));
   }
 
   // GET /api/orders

@@ -50,6 +50,20 @@ builder.Services.AddScoped<IAuthService, AuthAccountService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 
+// HttpClient nội bộ gọi CustomerService khi đăng ký tài khoản Customer mới
+builder.Services.AddHttpClient("CustomerService", client =>
+{
+    var customerServiceUrl = builder.Configuration["Services:CustomerServiceUrl"] ?? "http://localhost:5006";
+    client.BaseAddress = new Uri(customerServiceUrl.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+
+    var internalKey = builder.Configuration["InternalApi:Key"];
+    if (!string.IsNullOrWhiteSpace(internalKey))
+    {
+        client.DefaultRequestHeaders.Add(InternalOrRolesAttribute.HeaderName, internalKey);
+    }
+});
+
 // Configure JWT
 builder.Services.AddCustomJwtAuthentication(builder.Configuration);
 builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -94,6 +108,7 @@ using (var scope = app.Services.CreateScope())
             new User { Id = Guid.Parse("11111111-1111-1111-1111-111111111111"), Username = "admin", FullName = "Quản Trị Viên", Email = "admin@gmail.com", PhoneNumber = "0900000001", Role = RoleConstants.Admin },
             new User { Id = Guid.Parse("22222222-2222-2222-2222-222222222222"), Username = "cashier", FullName = "Nhân Viên Thu Ngân", Email = "cashier@gmail.com", PhoneNumber = "0900000002", Role = RoleConstants.Cashier },
             new User { Id = Guid.Parse("33333333-3333-3333-3333-333333333333"), Username = "stockkeeper", FullName = "Thủ Kho Hàng", Email = "stock@gmail.com", PhoneNumber = "0900000003", Role = RoleConstants.Stockkeeper },
+            new User { Id = Guid.Parse("55555555-5555-5555-5555-555555555555"), Username = "promotionmanager", FullName = "Quản lý khuyến mãi", Email = "promo@gmail.com", PhoneNumber = "0900000005", Role = RoleConstants.PromotionManager },
             new User { Id = Guid.Parse("44444444-4444-4444-4444-444444444444"), Username = "customer", FullName = "Nguyễn Văn Khách", Email = "customer@gmail.com", PhoneNumber = "0900000004", Role = RoleConstants.Customer },
         };
         foreach (var demo in demoAccounts)

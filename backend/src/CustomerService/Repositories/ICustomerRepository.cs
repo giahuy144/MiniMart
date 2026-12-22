@@ -28,6 +28,9 @@ public interface ICustomerRepository
     Task<List<Customer>> GetAllForStatsAsync(CancellationToken ct = default);
     Task<List<Customer>> GetByIdsAsync(List<int> ids, CancellationToken ct = default);
     Task ExecuteInTransactionAsync(Func<Task> action, CancellationToken ct = default);
+    Task<bool> TryDeductPointsAtomicAsync(int customerId, int points, CancellationToken ct = default);
+    Task<Customer?> AddPointsAtomicAsync(int customerId, int points, decimal orderTotal, CancellationToken ct = default);
+    Task<Customer?> RollbackPointsAtomicAsync(int customerId, int pointsToDeduct, int pointsToRefund, decimal spentToDeduct, CancellationToken ct = default);
     void ClearTracker();
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

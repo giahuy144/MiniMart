@@ -85,8 +85,7 @@ describe('PosCheckoutComponent barcode scanning', () => {
     fixture.detectChanges();
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Sữa tươi Vinamilk 1L');
-    expect(text).toContain('Tồn kho');
-    expect(text).toContain('2');
+    expect(text).toContain('36.000');
   });
 
   it('duplicate scan increments quantity and respects stock limit', () => {

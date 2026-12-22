@@ -6,6 +6,7 @@ import { App } from './app';
 
 describe('App', () => {
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter([]), provideHttpClient()],
@@ -18,7 +19,7 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render brand title', async () => {
+  it('should render brand name MiniMart', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();

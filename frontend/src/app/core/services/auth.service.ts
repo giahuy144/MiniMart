@@ -1,7 +1,8 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, inject, signal, computed } from '@angular/core';
+import { CartService } from './cart.service';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, catchError, tap, throwError } from 'rxjs';
+import { Observable, tap, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
@@ -10,9 +11,13 @@ import { AuthResponse, LoginRequest, RegisterRequest, UserInfo } from '../models
 const TOKEN_KEY = 'minimart_token';
 const USER_KEY  = 'minimart_user';
 
+export const SUPPORTED_ROLES = ['Admin', 'Cashier', 'Stockkeeper', 'Customer'] as const;
+export const UNSUPPORTED_ROLE_MESSAGE = 'Tài khoản này chưa được hỗ trợ trên giao diện hiện tại.';
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly baseUrl = `${environment.apiUrl}/api/auth`;
+  private readonly cart = inject(CartService);
 
   // Reactive state bằng Angular Signals
   private _user = signal<AuthResponse | null>(this.loadUser());
@@ -21,6 +26,10 @@ export class AuthService {
   readonly userRole   = computed(() => this._user()?.role ?? '');
   readonly fullName   = computed(() => this._user()?.fullName ?? '');
 
+  isSupportedRole(role: string = this.userRole()): boolean {
+    return (SUPPORTED_ROLES as readonly string[]).includes(role);
+  }
+
   /** Role-specific landing page used by login, the brand link, and the root route. */
   homePathForRole(role: string = this.userRole()): string {
     switch (role) {
@@ -28,7 +37,7 @@ export class AuthService {
       case 'Cashier': return '/pos';
       case 'Stockkeeper': return '/inventory';
       case 'Customer': return '/products';
-      default: return this.isLoggedIn() ? '/products' : '/login';
+      default: return '/login';
     }
   }
 
@@ -41,6 +50,10 @@ export class AuthService {
       .pipe(
         tap(res => {
           if (res.success && res.data) {
+            if (!this.isSupportedRole(res.data.role)) {
+              this.clearSession();
+              return;
+            }
             this.saveSession(res.data);
           }
         })
@@ -63,16 +76,23 @@ export class AuthService {
   }
 
   handleAuthError(error: HttpErrorResponse): void {
-    if (error.status === 401 || error.status === 403) {
+    if (error.status === 401) {
       this.logout();
     }
   }
 
-  // ─── Đăng xuất ───────────────────────────────────────────────
-  logout(): void {
+  clearSession(): void {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     this._user.set(null);
+  }
+
+  // ─── Đăng xuất ───────────────────────────────────────────────
+  logout(): void {
+    this.clearSession();
+    // Đăng xuất chủ động: xoá giỏ storefront & giỏ POS để bảo vệ riêng tư trên máy dùng chung
+    this.cart.clear();
+    this.cart.clearPos();
     this.router.navigate(['/login']);
   }
 
@@ -96,7 +116,15 @@ export class AuthService {
   private loadUser(): AuthResponse | null {
     try {
       const raw = localStorage.getItem(USER_KEY);
-      return raw ? (JSON.parse(raw) as AuthResponse) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as AuthResponse;
+      // Khi tải lại trang (F5) với token của role chưa hỗ trợ, tự xoá phiên tránh vòng lặp chuyển hướng
+      if (!parsed || !this.isSupportedRole(parsed.role)) {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }

@@ -33,6 +33,7 @@ public class AuthDbContext : DbContext
         var cashierId = Guid.Parse("22222222-2222-2222-2222-222222222222");
         var stockId = Guid.Parse("33333333-3333-3333-3333-333333333333");
         var custId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        var promotionManagerId = Guid.Parse("55555555-5555-5555-5555-555555555555");
         var seededAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         modelBuilder.Entity<User>().HasData(
@@ -69,6 +70,18 @@ public class AuthDbContext : DbContext
                 PhoneNumber = "0900000003",
                 PasswordHash = DefaultSeedPasswordHash,
                 Role = RoleConstants.Stockkeeper,
+                IsActive = true,
+                CreatedAt = seededAt
+            },
+            new User
+            {
+                Id = promotionManagerId,
+                Username = "promotionmanager",
+                FullName = "Quản lý khuyến mãi",
+                Email = "promo@gmail.com",
+                PhoneNumber = "0900000005",
+                PasswordHash = DefaultSeedPasswordHash,
+                Role = RoleConstants.PromotionManager,
                 IsActive = true,
                 CreatedAt = seededAt
             },

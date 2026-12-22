@@ -17,6 +17,7 @@ public class UserService : IUserService
         [RoleConstants.Admin] = RoleConstants.Admin,
         [RoleConstants.Cashier] = RoleConstants.Cashier,
         [RoleConstants.Stockkeeper] = RoleConstants.Stockkeeper,
+        [RoleConstants.PromotionManager] = RoleConstants.PromotionManager,
         [RoleConstants.Customer] = RoleConstants.Customer
     };
 

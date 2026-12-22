@@ -81,10 +81,56 @@ public class InventoryController : ControllerBase
         return Ok(ApiResponse<StockDto>.Ok(dto));
     }
 
+    [HttpPut("stock/{productId}/threshold")]
+    public async Task<ActionResult<ApiResponse<StockDto>>> UpdateMinimumStock(int productId, [FromBody] UpdateStockRequestDto request)
+    {
+        var stock = await _context.Stocks.FirstOrDefaultAsync(s => s.ProductId == productId);
+        if (stock == null) return NotFound(ApiResponse<StockDto>.Fail("Không tìm thấy sản phẩm trong kho."));
+        stock.MinStockLevel = request.MinStockLevel;
+        stock.LastUpdated = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        return Ok(ApiResponse<StockDto>.Ok(ToStockDto(stock)));
+    }
+
+    [HttpPost("stock/{productId}/adjust")]
+    public async Task<ActionResult<ApiResponse<StockDto>>> AdjustStock(int productId, [FromBody] AdjustStockRequestDto request)
+    {
+        var stock = await _context.Stocks.FirstOrDefaultAsync(s => s.ProductId == productId);
+        if (stock == null) return NotFound(ApiResponse<StockDto>.Fail("Không tìm thấy sản phẩm trong kho."));
+        if (string.IsNullOrWhiteSpace(request.Reason)) return BadRequest(ApiResponse<StockDto>.Fail("Cần nhập lý do điều chỉnh."));
+        var before = stock.Quantity;
+        stock.Quantity = request.Quantity;
+        stock.LastUpdated = DateTime.UtcNow;
+        _context.StockTransactions.Add(new StockTransaction { ProductId = productId, ProductName = stock.ProductName,
+            TransactionType = "Adjust", QuantityChange = request.Quantity - before, QuantityBefore = before,
+            QuantityAfter = request.Quantity, ReferenceId = $"ADJ-{Guid.NewGuid():N}"[..20], Note = request.Reason.Trim(),
+            CreatedBy = request.PerformedBy, CreatedDate = DateTime.UtcNow });
+        await _context.SaveChangesAsync();
+        return Ok(ApiResponse<StockDto>.Ok(ToStockDto(stock)));
+    }
+
+    [HttpGet("import-receipts")]
+    public async Task<ActionResult<ApiResponse<PagedResponse<ImportReceiptDto>>>> GetImportReceipts([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    {
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
+        var query = _context.ImportReceipts.AsNoTracking().OrderByDescending(r => r.CreatedDate);
+        var total = await query.CountAsync();
+        var receipts = await query.Skip((page - 1) * pageSize).Take(pageSize).Include(r => r.Details).ToListAsync();
+        var items = receipts.Select(ToReceiptDto).ToList();
+        return Ok(ApiResponse<PagedResponse<ImportReceiptDto>>.Ok(PagedResponse<ImportReceiptDto>.Create(items, total, page, pageSize)));
+    }
+
+    [HttpGet("import-receipts/{id:int}")]
+    public async Task<ActionResult<ApiResponse<ImportReceiptDto>>> GetImportReceipt(int id)
+    {
+        var receipt = await _context.ImportReceipts.AsNoTracking().Include(r => r.Details).FirstOrDefaultAsync(r => r.Id == id);
+        return receipt == null ? NotFound(ApiResponse<ImportReceiptDto>.Fail("Không tìm thấy phiếu nhập.")) : Ok(ApiResponse<ImportReceiptDto>.Ok(ToReceiptDto(receipt)));
+    }
+
     [HttpPost("deduct")]
     public async Task<ActionResult<ApiResponse<bool>>> DeductStock([FromBody] DeductStockRequestDto request)
     {
-        if (request.Items == null || !request.Items.Any())
+        if (request.Items == null || !request.Items.Any() || request.Items.Any(i => i.ProductId <= 0 || i.Quantity <= 0) || request.Items.Select(i => i.ProductId).Distinct().Count() != request.Items.Count)
         {
             return BadRequest(ApiResponse<bool>.Fail("Danh sách sản phẩm trừ kho rỗng."));
         }
@@ -179,12 +225,12 @@ public class InventoryController : ControllerBase
     [HttpPost("import-receipts")]
     public async Task<ActionResult<ApiResponse<ImportReceiptDto>>> CreateImportReceipt([FromBody] CreateImportReceiptDto dto)
     {
-        if (dto.Items == null || !dto.Items.Any())
+        if (dto.Items == null || !dto.Items.Any() || dto.Items.Any(i => i.ProductId <= 0 || i.Quantity <= 0 || i.ImportPrice < 0) || dto.Items.Select(i => i.ProductId).Distinct().Count() != dto.Items.Count)
         {
             return BadRequest(ApiResponse<ImportReceiptDto>.Fail("Phiếu nhập phải có ít nhất 1 sản phẩm."));
         }
 
-        var receiptNumber = $"PN-{DateTime.UtcNow:yyyyMMddHHmmss}";
+        var receiptNumber = $"PN-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}"[..36];
         var receipt = new ImportReceipt
         {
             ReceiptNumber = receiptNumber,
@@ -248,18 +294,7 @@ public class InventoryController : ControllerBase
         _context.ImportReceipts.Add(receipt);
         await _context.SaveChangesAsync();
 
-        var resultDto = new ImportReceiptDto
-        {
-            Id = receipt.Id,
-            ReceiptNumber = receipt.ReceiptNumber,
-            SupplierId = receipt.SupplierId,
-            SupplierName = receipt.SupplierName,
-            CreatedBy = receipt.CreatedBy,
-            CreatedDate = receipt.CreatedDate,
-            TotalAmount = receipt.TotalAmount,
-            Status = receipt.Status,
-            Note = receipt.Note
-        };
+        var resultDto = ToReceiptDto(receipt);
 
         return Ok(ApiResponse<ImportReceiptDto>.Ok(resultDto, "Tạo phiếu nhập và cập nhật tồn kho thành công."));
     }
@@ -375,4 +410,6 @@ public class InventoryController : ControllerBase
 
         return Ok(PagedResponse<StockDto>.Create(items, total, normalizedPage, normalizedPageSize));
     }
+    private static StockDto ToStockDto(Stock s) => new() { Id=s.Id, ProductId=s.ProductId, ProductName=s.ProductName, Barcode=s.Barcode, Quantity=s.Quantity, MinStockLevel=s.MinStockLevel, IsLowStock=s.IsLowStock, LastUpdated=s.LastUpdated };
+    private static ImportReceiptDto ToReceiptDto(ImportReceipt r) => new() { Id=r.Id, ReceiptNumber=r.ReceiptNumber, SupplierId=r.SupplierId, SupplierName=r.SupplierName, CreatedBy=r.CreatedBy, CreatedDate=r.CreatedDate, TotalAmount=r.TotalAmount, Status=r.Status, Note=r.Note, Details=r.Details.Select(d => new ImportReceiptDetailDto { ProductId=d.ProductId, ProductName=d.ProductName, Quantity=d.Quantity, ImportPrice=d.ImportPrice }).ToList() };
 }

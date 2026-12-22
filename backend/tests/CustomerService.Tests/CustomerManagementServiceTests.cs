@@ -187,10 +187,10 @@ public class CustomerManagementServiceTests
     }
 
     [Fact]
-    public async Task GetOrCreateMeAsync_ShouldAutoCreateProfile_WhenNotExists()
+    public async Task GetOrCreateMeAsync_ShouldReturn400WithoutCreating_WhenNotExists()
     {
-        // Arrange
-        await using var context = CreateInMemoryDbContext(nameof(GetOrCreateMeAsync_ShouldAutoCreateProfile_WhenNotExists));
+        // Arrange: không được tạo hồ sơ mới với PhoneNumber null/rỗng
+        await using var context = CreateInMemoryDbContext(nameof(GetOrCreateMeAsync_ShouldReturn400WithoutCreating_WhenNotExists));
         var service = new CustomerManagementService(new CustomerRepository(context));
         var userId = Guid.NewGuid();
 
@@ -198,12 +198,10 @@ public class CustomerManagementServiceTests
         var result = await service.GetOrCreateMeAsync(userId, "Khách Mới", "new@minimart.vn");
 
         // Assert
-        Assert.Equal(200, result.StatusCode);
-        Assert.True(result.Body.Success);
-        Assert.NotNull(result.Body.Data);
-        Assert.Equal(userId, result.Body.Data.UserId);
-        Assert.Null(result.Body.Data.PhoneNumber);
-        Assert.Equal("Thường", result.Body.Data.Tier);
+        Assert.Equal(400, result.StatusCode);
+        Assert.False(result.Body.Success);
+        Assert.Contains("số điện thoại", result.Body.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(context.Customers.ToList());
     }
 
     [Fact]
@@ -321,28 +319,24 @@ public class CustomerManagementServiceTests
     }
 
     [Fact]
-    public async Task GetOrCreateMeAsync_ShouldRecover_WhenConcurrentInsertThrowsDbUpdateException()
+    public async Task GetOrCreateMeAsync_ShouldNotWriteDb_WhenProfileMissing()
     {
-        // Arrange: lần 1 trả null, SaveChanges ném DbUpdateException do trùng UserId, lần 2 trả hồ sơ đã tạo
+        // Arrange: khi chưa có hồ sơ thì không gọi AddCustomerAsync hay SaveChangesAsync
         var userId = Guid.NewGuid();
-        var existing = new Customer { Id = 10, UserId = userId, FullName = "Khách Song Song", IsActive = true };
-
         var mockRepo = new Mock<ICustomerRepository>();
-        mockRepo.SetupSequence(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Customer?)null)
-            .ReturnsAsync(existing);
-        mockRepo.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateException("Duplicate UserId"));
+        mockRepo.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Customer?)null);
 
         var service = new CustomerManagementService(mockRepo.Object);
 
         // Act
-        var result = await service.GetOrCreateMeAsync(userId, "Khách Song Song", "ss@minimart.vn");
+        var result = await service.GetOrCreateMeAsync(userId, "Khách Cũ", "old@minimart.vn");
 
         // Assert
-        Assert.Equal(200, result.StatusCode);
-        Assert.Equal(10, result.Body.Data!.Id);
-        mockRepo.Verify(r => r.ClearTracker(), Times.Once);
+        Assert.Equal(400, result.StatusCode);
+        Assert.False(result.Body.Success);
+        mockRepo.Verify(r => r.AddCustomerAsync(It.IsAny<Customer>(), It.IsAny<CancellationToken>()), Times.Never);
+        mockRepo.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -497,25 +491,42 @@ public class CustomerManagementServiceTests
     }
 
     [Fact]
-    public async Task AddPointsAsync_ShouldRetryOnConcurrencyException()
+    public async Task RedeemPointsAsync_ShouldFail_WhenInsufficientPoints()
     {
-        var customer = new Customer { Id = 1, FullName = "Concurrent", Points = 0, TotalSpent = 0, Version = 1 };
-        var mockRepo = new Mock<ICustomerRepository>();
-        mockRepo.Setup(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(customer);
-        mockRepo.Setup(r => r.GetPointHistoryByOrderAndTypeAsync(1, "ORD-C1", "Earn", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((PointHistory?)null);
-        mockRepo.Setup(r => r.ExecuteInTransactionAsync(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>()))
-            .Returns<Func<Task>, CancellationToken>((action, _) => action());
-        mockRepo.SetupSequence(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateConcurrencyException("Conflict"))
-            .ReturnsAsync(1);
+        await using var context = CreateInMemoryDbContext(nameof(RedeemPointsAsync_ShouldFail_WhenInsufficientPoints));
+        var customer = new Customer { FullName = "Khách ít điểm", Points = 15, IsActive = true };
+        context.Customers.Add(customer);
+        await context.SaveChangesAsync();
 
-        var service = new CustomerManagementService(mockRepo.Object);
-        var result = await service.AddPointsAsync(1, new AddPointsRequestDto { OrderId = "ORD-C1", OrderTotal = 100000m });
+        var service = new CustomerManagementService(new CustomerRepository(context));
+        var result = await service.RedeemPointsAsync(
+            customer.Id,
+            new RedeemPointsRequestDto { OrderId = "ORD-LOW-PTS", Points = 20, OrderTotal = 100000m });
 
-        Assert.Equal(200, result.StatusCode);
-        mockRepo.Verify(r => r.ClearTracker(), Times.Once);
-        mockRepo.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.Equal(400, result.StatusCode);
+        Assert.False(result.Body.Success);
+        Assert.Contains("không đủ", result.Body.Message);
+        Assert.Equal(15, (await context.Customers.FindAsync(customer.Id))!.Points);
+    }
+
+    [Fact]
+    public async Task AddPointsAsync_ShouldBeIdempotent_ForSameReferenceId()
+    {
+        await using var context = CreateInMemoryDbContext(nameof(AddPointsAsync_ShouldBeIdempotent_ForSameReferenceId));
+        var customer = new Customer { FullName = "Khách Idempotent", Points = 0, TotalSpent = 0, IsActive = true };
+        context.Customers.Add(customer);
+        await context.SaveChangesAsync();
+
+        var service = new CustomerManagementService(new CustomerRepository(context));
+        var first = await service.AddPointsAsync(customer.Id, new AddPointsRequestDto { OrderId = "ORD-DUP-01", OrderTotal = 200000m });
+        var second = await service.AddPointsAsync(customer.Id, new AddPointsRequestDto { OrderId = "ORD-DUP-01", OrderTotal = 200000m });
+
+        Assert.Equal(200, first.StatusCode);
+        Assert.Equal(200, second.StatusCode);
+        Assert.True(second.Body.Data?.AlreadyProcessed);
+        Assert.Equal(20, (await context.Customers.FindAsync(customer.Id))!.Points);
+        Assert.Equal(200000m, (await context.Customers.FindAsync(customer.Id))!.TotalSpent);
+        Assert.Single(context.PointHistories, h => h.ReferenceId == "ORD-DUP-01" && h.TransactionType == "Earn");
     }
 
     [Fact]
@@ -549,7 +560,7 @@ public class CustomerManagementServiceTests
     public async Task RollbackPointsAsync_ShouldRecordZeroRollback_WhenNoEarnOrRedeemExists()
     {
         await using var context = CreateInMemoryDbContext(nameof(RollbackPointsAsync_ShouldRecordZeroRollback_WhenNoEarnOrRedeemExists));
-        var customer = new Customer { FullName = "Khách Chưa Tích", Points = 20, Version = 1 };
+        var customer = new Customer { FullName = "Khách Chưa Tích", Points = 20 };
         context.Customers.Add(customer);
         await context.SaveChangesAsync();
 
@@ -560,7 +571,6 @@ public class CustomerManagementServiceTests
         Assert.Equal(200, first.StatusCode);
         Assert.Equal(200, second.StatusCode);
         Assert.Single(context.PointHistories, h => h.ReferenceId == "ORD-EMPTY-01" && h.TransactionType == "Rollback" && h.PointsChanged == 0);
-        Assert.Equal(2, customer.Version);
     }
 
     [Fact]
@@ -581,30 +591,42 @@ public class CustomerManagementServiceTests
     }
 
     [Fact]
-    public async Task WritePaths_ShouldAlwaysIncrementVersion()
+    public async Task RollbackPointsAsync_ShouldBeIdempotent_ForSameReferenceId()
     {
-        await using var context = CreateInMemoryDbContext(nameof(WritePaths_ShouldAlwaysIncrementVersion));
-        var userId = Guid.NewGuid();
+        await using var context = CreateInMemoryDbContext(nameof(RollbackPointsAsync_ShouldBeIdempotent_ForSameReferenceId));
+        var customer = new Customer { FullName = "Khách Hoàn Điểm", Points = 0, TotalSpent = 0, IsActive = true };
+        context.Customers.Add(customer);
+        await context.SaveChangesAsync();
+
         var service = new CustomerManagementService(new CustomerRepository(context));
+        await service.AddPointsAsync(customer.Id, new AddPointsRequestDto { OrderId = "ORD-RB-DUP", OrderTotal = 100000m });
+        var rb1 = await service.RollbackPointsAsync(customer.Id, new RollbackPointsRequestDto { OrderId = "ORD-RB-DUP", OrderTotal = 100000m });
+        var rb2 = await service.RollbackPointsAsync(customer.Id, new RollbackPointsRequestDto { OrderId = "ORD-RB-DUP", OrderTotal = 100000m });
 
-        var created = await service.GetOrCreateMeAsync(userId, "Version User", "v@minimart.vn");
-        var entity = await context.Customers.FirstAsync(c => c.UserId == userId);
-        Assert.Equal(1, entity.Version);
+        Assert.Equal(200, rb1.StatusCode);
+        Assert.Equal(200, rb2.StatusCode);
+        Assert.Equal(0, (await context.Customers.FindAsync(customer.Id))!.Points);
+        Assert.Equal(0m, (await context.Customers.FindAsync(customer.Id))!.TotalSpent);
+        Assert.Single(context.PointHistories, h => h.ReferenceId == "ORD-RB-DUP" && h.TransactionType == "Rollback");
+    }
 
-        await service.UpdateMeAsync(userId, new UpdateCustomerDto { FullName = "Version 2" });
-        Assert.Equal(2, entity.Version);
+    [Fact]
+    public async Task AddPointsAsync_ShouldUpdateTier_BasedOnTotalSpent()
+    {
+        await using var context = CreateInMemoryDbContext(nameof(AddPointsAsync_ShouldUpdateTier_BasedOnTotalSpent));
+        var customer = new Customer { FullName = "Khách Hạng", Points = 0, TotalSpent = 0, Tier = "Thường", IsActive = true };
+        context.Customers.Add(customer);
+        await context.SaveChangesAsync();
 
-        await service.AddPointsAsync(entity.Id, new AddPointsRequestDto { OrderId = "O-V1", OrderTotal = 200000m });
-        Assert.Equal(3, entity.Version);
+        var service = new CustomerManagementService(new CustomerRepository(context));
+        await service.AddPointsAsync(customer.Id, new AddPointsRequestDto { OrderId = "O-TIER-1", OrderTotal = 1000000m });
+        Assert.Equal("Bạc", (await context.Customers.FindAsync(customer.Id))!.Tier);
 
-        await service.RedeemPointsAsync(entity.Id, new RedeemPointsRequestDto { OrderId = "O-V2", Points = 10, OrderTotal = 50000m });
-        Assert.Equal(4, entity.Version);
+        await service.AddPointsAsync(customer.Id, new AddPointsRequestDto { OrderId = "O-TIER-2", OrderTotal = 4000000m });
+        Assert.Equal("Vàng", (await context.Customers.FindAsync(customer.Id))!.Tier);
 
-        await service.RollbackPointsAsync(entity.Id, new RollbackPointsRequestDto { OrderId = "O-V2" });
-        Assert.Equal(5, entity.Version);
-
-        await service.UpdateStatusAsync(entity.Id, false);
-        Assert.Equal(6, entity.Version);
+        await service.AddPointsAsync(customer.Id, new AddPointsRequestDto { OrderId = "O-TIER-3", OrderTotal = 5000000m });
+        Assert.Equal("Kim Cương", (await context.Customers.FindAsync(customer.Id))!.Tier);
     }
 
     [Fact]

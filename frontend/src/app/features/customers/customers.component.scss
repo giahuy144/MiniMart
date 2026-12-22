@@ -1,0 +1,28 @@
+.bo-page { width: 100%; }
+.bo-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.bo-page-title { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.7px; line-height: 1.5; color: var(--text-primary); }
+.bo-page-sub { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); }
+.bo-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.bo-search-wrap { position: relative; flex: 1; min-width: 220px; max-width: 440px; }
+.bo-search-icon { position: absolute; left: 14px; top: 13px; color: var(--text-muted); pointer-events: none; }
+.bo-search-input { width: 100%; padding-left: 44px !important; }
+.total-cell { font-weight: 600; }
+.row-actions { display: inline-flex; align-items: center; gap: 6px; }
+.btn-sm { min-height: 36px; padding: 0 12px; font-size: 12px; }
+.btn-sm-icon { width: 36px; height: 36px; color: var(--text-secondary); }
+.btn-del:hover { color: var(--bo-danger, #b84343); }
+.bo-pager { margin-top: 16px; }
+
+.prof-name { margin: 0; font-size: 20px; font-weight: 600; }
+.prof-phone { margin: 6px 0 0; color: var(--text-secondary); }
+.prof-tier-box { display: flex; justify-content: space-between; margin: 18px 0 12px; padding: 14px 16px; border-radius: 10px; background: var(--color-primary-soft); color: var(--color-primary); }
+.prof-spent { margin: 0 0 18px; font-size: 13px; color: var(--text-secondary); }
+.prof-sub { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.prof-orders { display: flex; flex-direction: column; gap: 8px; }
+.prof-order-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border-color); font-size: 13px; }
+.prof-empty { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
+.cust-form { display: flex; flex-direction: column; gap: 14px; }
+.form-label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
+.form-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--bo-danger-soft, #fcecec); color: var(--bo-danger, #b84343); font-size: 13px; }
+.form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }

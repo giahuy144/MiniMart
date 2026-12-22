@@ -2,6 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace PromotionService.DTOs;
 
+public class SavePromotionRequestDto
+{
+    [Required, StringLength(50)] public string Code { get; set; } = string.Empty;
+    [Required, StringLength(150)] public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    [Required] public string DiscountType { get; set; } = "Percentage";
+    [Range(typeof(decimal), "0.01", "1000000000")] public decimal DiscountValue { get; set; }
+    [Range(typeof(decimal), "0", "1000000000")] public decimal? MaxDiscountAmount { get; set; }
+    [Range(typeof(decimal), "0", "1000000000")] public decimal MinOrderAmount { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+    [Range(1, int.MaxValue)] public int UsageLimit { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
 public class PromotionDto
 {
     public int Id { get; set; }

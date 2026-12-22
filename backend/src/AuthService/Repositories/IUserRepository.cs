@@ -16,5 +16,6 @@ public interface IUserRepository
         string? role,
         CancellationToken cancellationToken = default);
     Task AddAsync(User user, CancellationToken cancellationToken = default);
+    void Delete(User user);
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }
