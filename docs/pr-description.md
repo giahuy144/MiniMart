@@ -1,70 +1,115 @@
-# PR: Tích hợp giao diện React + nối API thật + trang Hồ sơ cá nhân (`feature/react-ui-api-wiring` → `feature/customer-portal`)
+# PR: Port giao diện React cho Admin/Thu ngân/Thủ kho, nối API thật, trang Hồ sơ, khách xem sản phẩm khi chưa đăng nhập (`feature/react-ui-api-wiring` → `dev`)
+
+## Lưu ý cho reviewer (ĐỌC TRƯỚC)
+- **Nguyên tắc merge `origin/dev` vào `feature/react-ui-api-wiring`:** PR đã merge `origin/dev` (commit merge `ae6d5dd`) theo nguyên tắc **bản của nhánh `feature/react-ui-api-wiring` thắng ở tất cả các file hai bên cùng sửa (nhóm A)**. Chi tiết đối chiếu đầy đủ: [`docs/dev-merge-plan.md`](dev-merge-plan.md).
+- **Hệ quả trực tiếp đối với refactor PR #6 của Miriki (`IProductService`):**
+  - `backend/src/ProductService/Controllers/ProductsController.cs` giữ bản dùng `ProductDbContext` (có thêm endpoint `GET /api/products/by-ids` đang được `ReportService` và `ReportService.Tests` gọi trực tiếp — bản `dev` không có endpoint này).
+  - `backend/src/ProductService/Controllers/CategoriesController.cs` giữ bản nhánh (`ProductDbContext`).
+  - `backend/src/ProductService/Controllers/SuppliersController.cs` (nhóm B) được trả về bản merge-base (`ProductDbContext`) để khớp với `Program.cs` của nhánh (không đăng ký `ISupplierService`).
+  - `backend/src/ProductService/appsettings.json` (nhóm B) được trả về bản merge-base (`Password=;`, không nhận `Password=123456;`).
+  - Các file service mới từ PR #6 (`IProductService.cs`, `ProductBusinessService.cs`, `ICategoryService.cs`, `CategoryService.cs`, `ISupplierService.cs`, `SupplierService.cs`) vẫn còn trong source từ `dev` nhưng hiện **không được controller dùng tới**.
+- **Danh sách đầy đủ 12 file nhóm A đã ép về bản của nhánh:**
+  1. `backend/src/OrderService/OrderService.csproj`
+  2. `backend/src/ProductService/Controllers/CategoriesController.cs`
+  3. `backend/src/ProductService/Controllers/ProductsController.cs`
+  4. `backend/src/ProductService/Program.cs`
+  5. `frontend/public/products/placeholder.svg`
+  6. `frontend/src/app/core/services/cart.service.ts`
+  7. `frontend/src/app/core/services/category.service.ts`
+  8. `frontend/src/app/core/services/product.service.ts`
+  9. `frontend/src/app/core/services/supplier.service.ts`
+  10. `frontend/src/app/features/products/product-list/product-list.component.html`
+  11. `frontend/src/app/features/products/product-list/product-list.component.scss`
+  12. `frontend/src/app/features/products/product-list/product-list.component.ts`
+- **Các commit PR này kéo theo mà `dev` chưa có:**
+  - `origin/feat/order-service`: **5 commit**
+  - `origin/feat/inventory-promotion`: **1 commit**
+  - `origin/feature/customer-portal`: **2 commit**
+  - *(Tổng trước merge: 59 commit; nhánh `feature/product-api-integration` đã vào `dev` qua PR #6).*
+- **Không có PR trùng nào được kiểm tra tự động** do máy chưa cài GitHub CLI (`gh`) — reviewer/chủ repo vui lòng kiểm tra thủ công các PR đang mở vào `dev`.
+
+---
 
 ## 1. Mục tiêu
 - Đồng bộ giao diện **3 role nội bộ (`Admin`, `Cashier`, `Stockkeeper`)** từ bản tham khảo `frontend-react` sang Angular 21 với 4 theme (`forest` mặc định, `terracotta`, `teal`, `olive`), giữ nguyên giao diện và luồng `Customer` / guest hiện có.
 - Gộp 3 nhánh backend (`feat/order-service`, `feat/inventory-promotion`, `feature/product-api-integration`) và nối frontend với **API thật** qua API Gateway (`http://localhost:5000`).
 - Bổ sung trang **Hồ sơ cá nhân (`/profile`)** cho cả 4 role được hỗ trợ.
+- Cho phép **khách chưa đăng nhập** xem `/`, `/products` (danh mục thật) và `/cart`.
 
 ## 2. Thay đổi theo nhóm
 
 ### Giao diện & nền tảng frontend
 - Design tokens, layout sidebar/header/footer 3 role và shared components (`app-icon`, `app-pack-illustration`, `app-badge`, `app-modal`, `app-toast`, `app-empty-state`, `app-loading`, `app-pagination`).
-- Các màn hình đã port & đồng bộ pixel: `/reports` (Tổng quan), `/pos` (POS), `/products` (Admin/Cashier), `/inventory` (Kho), `/back-orders` (Đơn hàng nội bộ, tách biệt với `/orders` của Customer), `/customers` (Khách hàng), `/promotions` (Khuyến mãi).
+- Các màn hình đã port & đồng bộ: `/reports` (Tổng quan), `/pos` (POS), `/products` (Admin/Cashier), `/inventory` (Kho), `/back-orders` (Đơn hàng nội bộ, tách biệt với `/orders` của Customer), `/customers` (Khách hàng), `/promotions` (Khuyến mãi).
 
 ### Nối API thật (`environment.demoMode = false`)
-- **Sản phẩm & Kho**: `ProductApiService`, `InventoryApiService`, `CatalogFacadeService` (ghép theo `productId` số, làm mới cache sau thanh toán/nhập kho). Áp dụng thống nhất cho `/pos`, `/products` (cả Admin/Cashier lẫn **Customer**), `/cart` (đối chiếu giá/tồn kho khi tải giỏ), `/inventory` và Dashboard (`Cần bổ sung hàng`, `Top bán chạy`).
-- **Khách hàng**: `CustomerApiService` — `GET/POST/PUT /api/customers`, `PATCH /api/customers/{id}/status` (ngưng hoạt động/kích hoạt lại), `GET /api/customers/by-phone/{phone}`, `GET /api/customers/{id}/orders`.
-- **Khuyến mãi**: `PromotionApiService` — Admin CRUD (`GET/POST/PUT/DELETE /api/promotions`), Cashier chỉ đọc và gọi `POST /api/promotions/calculate` (không gọi `record-usage` riêng).
-- **Đơn hàng**: `OrderApiService` — POS thanh toán qua `POST /api/orders` (tự trừ kho, áp & ghi nhận mã, đổi/cộng điểm đúng **1 lần**), `/back-orders` (lọc, phân trang, xem chi tiết, in lại, hủy đơn có hoàn kho/điểm/mã), Dashboard `Đơn hàng gần đây` không fallback dữ liệu mẫu khi `demoMode=false`.
-- **Hồ sơ cá nhân (`/profile`)**: `ProfileApiService` + `ProfileComponent` (lazy-load, `authGuard`). Admin/Cashier/Stockkeeper dùng layout backoffice `.bo-*`; Customer dùng layout storefront kèm thẻ thành viên, tiến độ hạng (`Customer.UpdateTier`), lịch sử điểm, đơn hàng gần đây và đổi mật khẩu.
+- **Sản phẩm & Kho**: `ProductApiService`, `InventoryApiService`, `CatalogFacadeService` (ghép theo `productId` số, làm mới cache sau thanh toán/nhập kho).
+- **Danh mục theo dữ liệu thật**: Customer `/products` lấy chip danh mục thật (`customerCategoryChips()`), ẩn danh mục rỗng, không gọi `/api/inventory/*`, chuẩn hoá so sánh không phân biệt hoa thường/dấu, fallback `"Chưa phân loại"`. Chi tiết: `docs/category-audit.md`.
+- **Khách hàng**: `CustomerApiService` — `GET/POST/PUT /api/customers`, `PATCH /api/customers/{id}/status`, `GET /api/customers/by-phone/{phone}`, `GET /api/customers/{id}/orders`.
+- **Khuyến mãi**: `PromotionApiService` — Admin CRUD, Cashier chỉ đọc và gọi `POST /api/promotions/calculate`.
+- **Đơn hàng**: `OrderApiService` — POS thanh toán qua `POST /api/orders`, `/back-orders` (lọc, phân trang, xem chi tiết, in lại, hủy đơn có hoàn kho/điểm/mã), Dashboard `Đơn hàng gần đây` không fallback dữ liệu mẫu khi `demoMode=false`.
+- **Hồ sơ cá nhân (`/profile`)**: `ProfileApiService` + `ProfileComponent` cho cả 4 role (`Admin`, `Cashier`, `Stockkeeper`, `Customer`).
+- **Khách chưa đăng nhập (Guest Access)**: xem được `/`, `/products`, `/cart`; đặt hàng chuyển tới `/login?returnUrl=/cart`. Chi tiết: `docs/guest-access.md`.
 
 ### Backend & Xác thực
-- **`CustomerService`**: bỏ cột `Version` khỏi model/DbContext/service để chạy trên DB dev cũ mà **không sửa DB**; thay bằng `ExecuteUpdateAsync` nguyên tử + kiểm tra idempotency `(CustomerId, ReferenceId, TransactionType)` trong transaction (`CustomerService.Tests` **27/27 PASS**).
-- **`AuthService` + `CustomerService`**: bắt buộc `PhoneNumber` (`^(\+84|0)[0-9]{8,10}$`) khi đăng ký; `AuthService` gọi nội bộ `POST /api/customers` bằng `X-Internal-Key` để tạo hồ sơ khách kèm SĐT; có bù trừ xoá `User` nếu lỗi (và kiểm tra `GET /api/customers/by-user/{id}` trước khi bù trừ nếu timeout). `GetOrCreateMeAsync` trả **400** thay vì 500 cho tài khoản cũ chưa có hồ sơ.
-- **Xử lý role chưa hỗ trợ ở frontend**: không hỗ trợ `PromotionManager` (`promo@gmail.com`) ở UI — tự xoá phiên, ở lại `/login` và hiện `"Tài khoản này chưa được hỗ trợ trên giao diện hiện tại."` (cả khi F5, không vòng lặp).
+- **`CustomerService`**: bỏ cột `Version` để chạy trên DB dev cũ mà không sửa DB; cập nhật điểm nguyên tử bằng `ExecuteUpdateAsync` + kiểm tra idempotency trong transaction.
+- **`AuthService` + `CustomerService`**: bắt buộc `PhoneNumber` (`^(\+84|0)[0-9]{8,10}$`) khi đăng ký; `AuthService` gọi nội bộ `POST /api/customers` bằng `X-Internal-Key` để tạo hồ sơ khách kèm SĐT, có bù trừ xoá `User` khi lỗi (kiểm tra `by-user` trước khi bù trừ nếu timeout).
+- **Xử lý role chưa hỗ trợ ở frontend**: `PromotionManager` (`promo@gmail.com`) bị chặn sạch ở `/login`.
 
-## 3. Ảnh hưởng tới service khác (khi gộp nhánh)
-- **`ApiGateway` (`ocelot.json`, `ocelot.Docker.json`)**: tách route `Promotion` (`GET`/calculate mở cho user đăng nhập; `POST/PUT/DELETE` yêu cầu `Admin,PromotionManager`); cập nhật route `/api/inventory/import-receipts`.
-- **`OrderService`, `ProductService`, `InventoryService`, `PromotionService`**: giữ nguyên logic nghiệp vụ đã gộp; dọn sạch file `bin/`/`obj/`/`logs/` khỏi git index.
-- **`AuthService`**: thêm cấu hình `Services:CustomerServiceUrl` (`http://localhost:5006`) và `InternalApi:Key` (dev key có sẵn; production cấp qua biến môi trường).
+## 3. Ảnh hưởng tới service của người khác
+- **`OrderService`, `ProductService`, `InventoryService`, `PromotionService`**: đã gộp code; dọn sạch file `bin/`/`obj/`/`logs/` khỏi git index.
+- **`ApiGateway` (`ocelot.json`, `ocelot.Docker.json`)**: tách route `Promotion` (`GET`/calculate mở cho user đăng nhập; `POST/PUT/DELETE` yêu cầu `Admin,PromotionManager`); cập nhật route `/api/inventory/import-receipts`. (Merge `origin/dev` không chạm Ocelot.)
+- **`AuthService`**: thêm cấu hình `Services:CustomerServiceUrl` (`http://localhost:5006`) và `InternalApi:Key`.
+- **Gói `MySqlConnector 2.6.1`** được nhận từ `origin/dev` cho `AuthService.csproj` và `PromotionService.csproj`.
 
-## 4. Cách chạy & kiểm tra
+## 4. Thay đổi code chung của nhóm
+- **`authInterceptor` & `AuthService.handleAuthError`**:
+  - **401 Unauthorized**: đăng xuất, xoá phiên và chuyển `/login` (trên trang công khai giữ giỏ hàng).
+  - **403 Forbidden**: **KHÔNG đăng xuất**; hiện toast tiếng Việt `"Bạn không có quyền thực hiện thao tác này"` và trả lỗi về cho nơi gọi.
+- **Xoá giỏ hàng khi đăng xuất chủ động**: xoá cả `minimart_cart` và `minimart_pos_cart` trên máy dùng chung.
+- **`CustomerService`**: bỏ `Version`, cập nhật điểm nguyên tử.
+- **`AuthService`**: bắt buộc số điện thoại khi đăng ký, gọi `CustomerService` nội bộ.
+
+## 5. Cách chạy & kiểm tra
 ```powershell
-# 1. Build backend (1 lần)
+# 1. Build backend
 dotnet build backend/MiniMart.sln
 
-# 2. Chạy 8 service (--no-build) ở cổng mặc định 5000..5007
+# 2. Chạy unit test backend
+dotnet test backend/MiniMart.sln --no-build
+
+# 3. Chạy 8 service (--no-build) ở cổng mặc định 5000..5007
 $env:DOTNET_ROLL_FORWARD = "Major"
 $env:ASPNETCORE_ENVIRONMENT = "Development"
 # Auth 5001, Product 5002, Inventory 5003, Promotion 5004, Order 5005, Customer 5006, Report 5007, Gateway 5000
 
-# 3. Frontend (demoMode = false)
+# 4. Frontend (demoMode = false)
 cd frontend
-.\node_modules\.bin\ng.cmd build
-- **`ng test --watch=false`**: **15/15 test files, 90/90 tests PASS**.
-- **Danh mục sản phẩm Customer (`/products`)**: đã sửa từ mảng cứng sang dữ liệu thật (`customerCategoryChips()`), hiển thị số đếm chính xác (`Tất cả (5)`, `Sữa & Sản phẩm từ sữa (1)`, `Mì ăn liền & Đồ khô (1)`, `Nước giải khát (2)`, `Bánh kẹo & Ăn vặt (1)`), ẩn danh mục rỗng (`Gia vị & Đồ hộp`), không gọi `/api/inventory/*`, chuẩn hoá so sánh không phân biệt hoa thường/dấu, fallback `"Chưa phân loại"`, cập nhật `category` trong `CartService.reconcileWithCatalog()`. Chi tiết: `docs/category-audit.md`.
-- **Thay đổi hành vi truy cập (Guest Access)**: khách chưa đăng nhập xem được `/`, `/products` (storefront + danh mục thật) và `/cart` (xem/sửa/xoá giỏ `localStorage`). Đặt hàng cần đăng nhập (`/cart` hiện nút `"Đăng nhập để đặt hàng"` → `/login?returnUrl=/cart`, đăng nhập xong quay lại `/cart` với giỏ còn nguyên). `/orders`, `/profile` và 6 trang backoffice chuyển về `/login?returnUrl=...`. Hết phiên `401` trên trang công khai chỉ xoá phiên (giữ nguyên giỏ) và hiện toast `"Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại"`, không ép rời trang. Khi bấm **Đăng xuất chủ động**, hệ thống xoá cả `minimart_cart` và `minimart_pos_cart` để bảo vệ riêng tư trên máy dùng chung. Chatbot hoạt động 100% phía client (không gọi API cần token). Chi tiết: `docs/guest-access.md`.
+npx ng build --configuration production
+npx ng test --watch=false
 ```
-- **Tài khoản demo (mật khẩu `123456`)**: `admin@gmail.com`, `cashier@gmail.com`, `stock@gmail.com`, `customer@gmail.com`. `promo@gmail.com` bị chặn đúng thiết kế ở `/login`.
+- **Tài khoản demo (mật khẩu `123456`)**: `admin@gmail.com`, `cashier@gmail.com`, `stock@gmail.com`, `customer@gmail.com`. `promo@gmail.com` bị chặn ở `/login`.
 
-## 5. Thay đổi code chung của nhóm
-- **`authInterceptor` & `AuthService.handleAuthError`**:
-  - **401 Unauthorized**: giữ nguyên hành vi cũ (đăng xuất, xoá phiên và chuyển về `/login`).
-  - **403 Forbidden**: **KHÔNG đăng xuất** nữa; hiện toast tiếng Việt `"Bạn không có quyền thực hiện thao tác này"` (qua `ToastService`) và để lỗi tiếp tục trả về cho nơi gọi tự xử lý. Lý do: tránh bị đăng xuất nhầm khi một API phụ từ chối quyền. Đã thêm unit test trong `auth.interceptor.spec.ts`.
-  - Đã rà soát toàn bộ nơi dùng `status === 403` / `handleAuthError` / `logout()`: không còn component nào phụ thuộc vào hành vi cũ (các trang đều tự hiển thị thông báo tiếng Việt phù hợp khi nhận 403).
+## 6. Kết quả kiểm tra sau merge `origin/dev`
+- `dotnet build backend/MiniMart.sln`: **PASS (0 Error, 0 Warning)**
+- `dotnet test backend/MiniMart.sln --no-build`: **PASS (52/52)** — `CustomerService.Tests` 27/27, `ReportService.Tests` 16/16, `OrderService.Tests` 5/5, `InventoryService.Tests` 2/2, `ProductService.Tests` 1/1, `PromotionService.Tests` 1/1
+- `npx ng build --configuration production`: **PASS (0 Error, 0 Warning)**
+- `npx ng test --watch=false`: **PASS (15/15 test files, 90/90 tests)**
+- Chạy live 8 service + `cdp-check.mjs`: **CHƯA CHẠY ĐƯỢC** vì dịch vụ MySQL local (`wampmysqld64`) đang dừng và không có quyền admin để tự khởi động.
 
-## 6. Kết quả kiểm tra thống kê backend (CHỈ ĐỌC, không sửa code)
-- **`GET /api/orders/stats/best-selling`** và **`GET /api/orders/stats/revenue`**:
-  - Đã thử tạo đơn `ORD-20261221043929-C736C2` (3 × `productId=2`, tổng `15.000đ`), kiểm tra thấy số liệu tăng đúng, sau đó hủy đơn và kiểm tra lại thấy **cả hai endpoint đều đã loại trừ đơn đã hủy** đúng thiết kế.
-  - Xác nhận trong code tại `backend/src/OrderService/Controllers/OrdersController.cs` (hàm `BuildValidPaidOrdersQuery`, dòng **377–380**): lọc chặt `Where(o => (o.Status == "Confirmed" || o.Status == "Completed") && o.PaymentStatus == "Paid")`.
-  - *(Lưu ý nhỏ không thuộc phạm vi PR)*: `OrderDetails` chưa lưu giá vốn tại thời điểm bán nên `CostAmount` đang trả `null` (`OrdersController.cs:331`).
-
-## 7. Hạn chế đã biết & việc đồng đội cần lưu ý
-- **Customer `/products` không hiển thị tồn kho**: do role `Customer` không có quyền gọi `/api/inventory/stock`; trường hợp đặt vượt tồn sẽ bị backend từ chối với lỗi HTTP `400` kèm thông báo rõ ràng.
-- **Ảnh sản phẩm phụ thuộc Unsplash**: toàn bộ 5 sản phẩm thật dùng URL tuyệt đối `images.unsplash.com` (không phụ thuộc route Ocelot, nhưng cần Internet để tải; nếu lỗi/bị chặn mạng, lưới Customer đã có fallback `(error)` hiển thị khung minh hoạ, không vỡ layout).
-- **Tài khoản thử còn trong Auth DB dev** (không chạy lệnh xoá DB): `nophone1@example.com`, `dupphone1@example.com`, `custok_164710@example.com`, `testcust_162756@example.com`, `custok2_164743@example.com`, `pwdtest_113118@example.com` (các hồ sơ Customer tương ứng đã được vô hiệu hoá bằng `PATCH /status`).
-- DB dev cũ `minimart_dev_customer`: thiếu `Version` (đã gỡ khỏi code), `PhoneNumber NOT NULL` (đã bắt buộc SĐT ở đăng ký), có thể thiếu unique index `Customers.UserId` và `PointHistories (CustomerId, ReferenceId, TransactionType)` (chưa thêm `SELECT ... FOR UPDATE` do unit test dùng EF InMemory).
-- Backend chưa có `POST /api/customers/me` nên tài khoản cũ chưa có hồ sơ (`testcust_162756@example.com`) chỉ hiện thông báo rõ ở `/profile`.
-- **Role `PromotionManager`** chưa được hỗ trợ ở frontend theo quyết định đã chốt.
+## 7. Hạn chế đã biết & lỗi backend ngoài phạm vi
+- **DB dev cũ `minimart_dev_customer`**: lệch schema cũ (`Version` đã bỏ khỏi code), `PhoneNumber NOT NULL`, có thể thiếu unique index `Customers.UserId` và `PointHistories (CustomerId, ReferenceId, TransactionType)`.
+- **Role `PromotionManager`** chưa hỗ trợ ở frontend.
+- **Ảnh sản phẩm** phụ thuộc URL tuyệt đối Unsplash (có fallback `(error)` khi mất mạng).
+- **Customer `/products` không hiển thị tồn kho** (không có quyền gọi `/api/inventory/stock`).
 - **Docker/Production**: cần cấu hình biến môi trường `Services__CustomerServiceUrl` và `InternalApi__Key` cho `AuthService`.
-- **Lưu ý DB đồng đội**: nếu DB đã có cột `Customers.Version INT NOT NULL DEFAULT 1`, code mới vẫn chạy bình thường.
+- **Giỏ hàng** còn nguyên khi phiên hết hạn (`401` trên trang công khai), chỉ xoá khi đăng xuất chủ động.
+- **Lỗi backend phát hiện (không thuộc phạm vi PR)**:
+  - `GET /api/products/categories` trả `productCount = 0` trong khi `GET /api/categories` trả đúng.
+  - `OrderDetails` chưa lưu giá vốn nên `CostAmount` trả `null` (`OrdersController.cs:331`).
+
+## 8. Việc đồng đội / reviewer cần kiểm tra
+- **Miriki (chủ `ProductService` / PR #6):** xác nhận có chấp nhận hoàn tác `IProductService` tại `ProductsController.cs` (và `CategoriesController.cs`, `SuppliersController.cs`) để giữ endpoint `GET /api/products/by-ids` cho `ReportService` hay muốn port `by-ids` sang `IProductService` trong PR tiếp theo.
+- **Kiểm tra thủ công trên GitHub:** xem có PR nào đang mở trùng từ `feat/order-service`, `feat/inventory-promotion`, `feature/customer-portal` vào `dev`.
+- **Kiểm tra sau khi merge:** chạy 8 service với MySQL đang bật để xác nhận luồng đặt/hủy đơn, điểm tích lũy, mã khuyến mãi, danh mục Customer và guest `/products`, `/cart`.
+- **Lưu ý DB đồng đội:** nếu DB đã có `Customers.Version INT NOT NULL DEFAULT 1`, code mới vẫn chạy bình thường.
