@@ -25,6 +25,7 @@ public class ProductDbContext : DbContext
             entity.Property(e => e.SellingPrice).HasPrecision(18, 2);
             entity.Property(e => e.Unit).HasMaxLength(30).IsRequired();
             entity.Property(e => e.Status).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.ImageUrl).HasColumnType("longtext");
 
             entity.HasOne(e => e.Category)
                   .WithMany(c => c.Products)
