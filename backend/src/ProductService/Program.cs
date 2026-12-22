@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Middlewares;
@@ -41,6 +42,7 @@ builder.Services.AddDbContext<ProductDbContext>(options =>
 
 builder.Services.AddCustomJwtAuthentication(builder.Configuration);
 builder.Services.AddScoped<IProductService, ProductBusinessService>();
+builder.Services.AddSingleton<ScanSessionService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<ISupplierService, SupplierService>();
 
@@ -52,6 +54,45 @@ using (var scope = app.Services.CreateScope())
     try
     {
         context.Database.EnsureCreated();
+
+        // EnsureCreated() không thêm cột mới vào database MySQL đã tồn tại trước đó.
+        // Bổ sung cột ExpiryDate (nếu còn thiếu) để nâng cấp schema cũ mà không mất dữ liệu.
+        if (context.Database.IsRelational())
+        {
+            var connection = context.Database.GetDbConnection();
+            var shouldClose = connection.State != ConnectionState.Open;
+            if (shouldClose) connection.Open();
+            try
+            {
+                using var check = connection.CreateCommand();
+                check.CommandText =
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Products' AND COLUMN_NAME = 'ExpiryDate'";
+                var columnExists = Convert.ToInt64(check.ExecuteScalar()) > 0;
+                if (!columnExists)
+                {
+                    using var alter = connection.CreateCommand();
+                    alter.CommandText = "ALTER TABLE `Products` ADD COLUMN `ExpiryDate` datetime(6) NULL";
+                    alter.ExecuteNonQuery();
+                    app.Logger.LogInformation("Added missing column Products.ExpiryDate.");
+                }
+
+                // Đồng bộ hạn sử dụng cho 5 sản phẩm seed (chỉ điền khi đang NULL) giống ProductDbContext/minimart_dev.sql.
+                using var backfill = connection.CreateCommand();
+                backfill.CommandText = """
+                    UPDATE `Products` SET `ExpiryDate` = '2027-06-30 00:00:00' WHERE `Id` = 1 AND `Barcode` = '8934673123456' AND `ExpiryDate` IS NULL;
+                    UPDATE `Products` SET `ExpiryDate` = '2027-03-31 00:00:00' WHERE `Id` = 2 AND `Barcode` = '8934567890123' AND `ExpiryDate` IS NULL;
+                    UPDATE `Products` SET `ExpiryDate` = '2027-01-31 00:00:00' WHERE `Id` = 3 AND `Barcode` = '8935001700012' AND `ExpiryDate` IS NULL;
+                    UPDATE `Products` SET `ExpiryDate` = '2027-08-31 00:00:00' WHERE `Id` = 4 AND `Barcode` = '8934822010101' AND `ExpiryDate` IS NULL;
+                    UPDATE `Products` SET `ExpiryDate` = '2025-12-31 00:00:00' WHERE `Id` = 5 AND `Barcode` = '8935049500010' AND `ExpiryDate` IS NULL;
+                    """;
+                backfill.ExecuteNonQuery();
+            }
+            finally
+            {
+                if (shouldClose) connection.Close();
+            }
+        }
     }
     catch (Exception ex)
     {

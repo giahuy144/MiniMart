@@ -1,0 +1,93 @@
+<div class="camera-overlay" role="dialog" aria-modal="true" aria-label="Quét mã vạch bằng camera">
+  <div class="camera-dialog">
+    <div class="camera-header">
+      <strong>Quét mã vạch bằng camera</strong>
+      <button type="button" class="camera-close" (click)="close()">Đóng</button>
+    </div>
+
+    <div class="camera-tabs" role="tablist" aria-label="Chọn nguồn camera">
+      <button
+        type="button"
+        role="tab"
+        class="camera-tab"
+        [class.active]="mode() === 'pc'"
+        [attr.aria-selected]="mode() === 'pc'"
+        (click)="switchMode('pc')"
+      >
+        Camera máy tính
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="camera-tab"
+        [class.active]="mode() === 'phone'"
+        [attr.aria-selected]="mode() === 'phone'"
+        (click)="switchMode('phone')"
+      >
+        Camera điện thoại
+      </button>
+    </div>
+
+    @if (mode() === 'pc') {
+      <div class="camera-body">
+        <video #video class="camera-video" autoplay playsinline muted></video>
+
+        @if (pcStatus() === 'error') {
+          <p class="camera-error" role="alert">{{ pcError() }}</p>
+        } @else if (pcStatus() === 'starting') {
+          <p class="camera-hint">Đang mở camera…</p>
+        } @else {
+          <p class="camera-hint">Đưa mã vạch vào khung hình để quét</p>
+        }
+      </div>
+    } @else {
+      <div class="camera-body phone-body">
+        @if (creatingSession()) {
+          <div class="phone-waiting">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="camera-hint">Đang tạo phiên quét cho điện thoại…</p>
+          </div>
+        } @else if (phoneError()) {
+          <p class="camera-error" role="alert">{{ phoneError() }}</p>
+          <button type="button" class="btn-refresh" (click)="refreshPhoneSession()">Tạo mã QR mới</button>
+        } @else if (phoneUrl()) {
+          <div class="qr-wrap">
+            @if (qrDataUrl()) {
+              <img class="qr-image" [src]="qrDataUrl()" alt="Mã QR để mở trang quét mã vạch trên điện thoại" />
+            }
+            <ol class="phone-steps">
+              <li>Dùng camera điện thoại quét mã QR này (cùng Wi‑Fi với máy tính).</li>
+              <li>Mở trang quét, cấp quyền camera và đưa mã vạch sản phẩm vào khung.</li>
+              <li>Mã vạch sẽ tự động hiện lên POS trên máy tính.</li>
+            </ol>
+          </div>
+
+          <div class="phone-link-row">
+            <input type="text" class="phone-url" readonly [value]="phoneUrl()" aria-label="Đường dẫn trang quét trên điện thoại" />
+            <button type="button" class="btn-copy" (click)="copyPhoneUrl()">Chép link</button>
+          </div>
+
+          @if (phoneWarning()) {
+            <p class="camera-warning" role="note">{{ phoneWarning() }}</p>
+          }
+
+          <div class="phone-footer">
+            @if (receivedCount() > 0) {
+              <span class="waiting-pill received">
+                Đã nhận {{ receivedCount() }} mã · {{ lastPhoneBarcode() }}
+              </span>
+            } @else {
+              <span class="waiting-pill">Đang chờ điện thoại quét…</span>
+            }
+            @if (receivedCount() > 0) {
+              <small>Tiếp tục quét mã tiếp theo, xong thì bấm Đóng.</small>
+            } @else if (phoneExpiresAt(); as exp) {
+              <small>Phiên hết hạn lúc {{ exp | date: 'HH:mm:ss' }}</small>
+            }
+            <button type="button" class="btn-refresh" (click)="refreshPhoneSession()">Tạo mã QR mới</button>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</div>

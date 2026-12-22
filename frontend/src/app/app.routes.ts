@@ -36,6 +36,20 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'phone-scan',
+    loadComponent: () =>
+      import('./features/pos/phone-scan/phone-scan.component').then(
+        (m) => m.PhoneScanComponent,
+      ),
+  },
+  {
+    path: 'barcode-sheet',
+    loadComponent: () =>
+      import('./features/pos/barcode-sheet/barcode-sheet.component').then(
+        (m) => m.BarcodeSheetComponent,
+      ),
+  },
+  {
     path: 'pos',
     canActivate: [authGuard, roleGuard], data: { roles: ['Cashier', 'Admin'] },
     loadComponent: () =>

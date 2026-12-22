@@ -69,6 +69,7 @@ public class ProductDbContext : DbContext
                 CategoryId = 1,
                 SupplierId = 1,
                 Status = "Active",
+                ExpiryDate = new DateTime(2027, 6, 30, 0, 0, 0, DateTimeKind.Utc),
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
             },
             new Product
@@ -85,6 +86,7 @@ public class ProductDbContext : DbContext
                 CategoryId = 2,
                 SupplierId = 2,
                 Status = "Active",
+                ExpiryDate = new DateTime(2027, 3, 31, 0, 0, 0, DateTimeKind.Utc),
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
             },
             new Product
@@ -101,6 +103,7 @@ public class ProductDbContext : DbContext
                 CategoryId = 3,
                 SupplierId = 3,
                 Status = "Active",
+                ExpiryDate = new DateTime(2027, 1, 31, 0, 0, 0, DateTimeKind.Utc),
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
             },
             new Product
@@ -117,6 +120,7 @@ public class ProductDbContext : DbContext
                 CategoryId = 4,
                 SupplierId = 4,
                 Status = "Active",
+                ExpiryDate = new DateTime(2027, 8, 31, 0, 0, 0, DateTimeKind.Utc),
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
             },
             new Product
@@ -133,6 +137,7 @@ public class ProductDbContext : DbContext
                 CategoryId = 3,
                 SupplierId = 3,
                 Status = "Active",
+                ExpiryDate = new DateTime(2025, 12, 31, 0, 0, 0, DateTimeKind.Utc), // Đã hết hạn (dùng để demo cảnh báo hết hạn ở POS)
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
             }
         );

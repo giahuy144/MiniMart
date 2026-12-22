@@ -1,0 +1,100 @@
+<div class="phone-scan-page">
+  <header class="phone-header">
+    <div class="brand-mark">M</div>
+    <div>
+      <strong>MiniMart · Quét mã vạch</strong>
+      <small>Camera điện thoại gửi mã trực tiếp về POS</small>
+    </div>
+  </header>
+
+  @if (status() === 'error' && !token()) {
+    <section class="phone-card">
+      <p class="phone-error" role="alert">{{ error() }}</p>
+    </section>
+  } @else {
+    <section class="phone-card camera-card">
+      <div class="camera-frame">
+        <video #video class="camera-video" autoplay playsinline muted></video>
+        @if (status() === 'scanning') {
+          <div class="scan-frame" aria-hidden="true"></div>
+        } @else if (status() === 'idle') {
+          <div class="camera-idle-overlay">
+            <button type="button" class="btn-enable-camera" (click)="onEnableCameraClick()">
+              Bật camera quét mã
+            </button>
+            <small>Bấm để cấp quyền camera sau và bật âm báo khi quét</small>
+          </div>
+        }
+      </div>
+
+      @if (status() === 'scanning' && (cameras().length > 1 || torchSupported())) {
+        <div class="camera-toolbar">
+          @if (cameras().length > 1) {
+            <select
+              class="camera-select"
+              aria-label="Chọn ống kính camera"
+              [ngModel]="selectedDeviceId()"
+              (ngModelChange)="onCameraSelected($event)"
+            >
+              @for (cam of cameras(); track cam.deviceId) {
+                <option [value]="cam.deviceId">{{ cam.label }}</option>
+              }
+            </select>
+          }
+          @if (torchSupported()) {
+            <button
+              type="button"
+              class="btn-torch"
+              [class.active]="torchEnabled()"
+              (click)="toggleTorch()"
+            >
+              {{ torchEnabled() ? 'Tắt đèn' : 'Bật đèn' }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (status() === 'idle') {
+        <p class="phone-status">Sẵn sàng — bấm "Bật camera quét mã" để bắt đầu</p>
+      } @else if (status() === 'starting') {
+        <p class="phone-status">Đang mở camera sau…</p>
+      } @else if (status() === 'scanning') {
+        <p class="phone-status scanning">Đưa mã vạch vào khung để quét</p>
+      } @else if (error()) {
+        <div class="phone-error" role="alert">{{ error() }}</div>
+        <button type="button" class="btn-retry" (click)="retryCamera()">Thử mở lại camera</button>
+      }
+    </section>
+
+    @if (lastSent(); as sent) {
+      <section class="phone-card sent-card" aria-live="polite">
+        <div class="sent-head">
+          <span class="sent-dot" [class.ok]="sendCount() > 0"></span>
+          <strong class="font-mono">{{ sent.code }}</strong>
+        </div>
+        <p>{{ sent.message }}</p>
+        <small>{{ sent.time }} · Đã gửi {{ sendCount() }} mã trong phiên này</small>
+      </section>
+    }
+
+    <section class="phone-card manual-card">
+      <label for="manual-barcode">Hoặc nhập tay mã vạch / mã khuyến mãi</label>
+      <div class="manual-row">
+        <input
+          id="manual-barcode"
+          type="text"
+          inputmode="text"
+          autocomplete="off"
+          placeholder="Nhập mã rồi bấm Gửi..."
+          [ngModel]="manualCode()"
+          (ngModelChange)="manualCode.set($event)"
+          (keydown.enter)="submitManual()"
+        />
+        <button type="button" class="btn-send" [disabled]="sending() || !manualCode().trim()" (click)="submitManual()">
+          Gửi
+        </button>
+      </div>
+      <p class="manual-tip">Mẹo: giữ điện thoại cách mã vạch 10–20 cm, đủ sáng, không rung.</p>
+    </section>
+  }
+</div>

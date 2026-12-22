@@ -18,6 +18,7 @@ public class ProductDto
     public int? SupplierId { get; set; }
     public string? SupplierName { get; set; }
     public string Status { get; set; } = string.Empty;
+    public DateTime? ExpiryDate { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }
@@ -49,6 +50,9 @@ public class CreateProductDto
     public int CategoryId { get; set; }
 
     public int? SupplierId { get; set; }
+
+    // Hạn sử dụng (UTC), null nếu sản phẩm không theo dõi hạn
+    public DateTime? ExpiryDate { get; set; }
 }
 
 public class UpdateProductDto
@@ -64,6 +68,7 @@ public class UpdateProductDto
     public int CategoryId { get; set; }
     public int? SupplierId { get; set; }
     public string Status { get; set; } = "Active";
+    public DateTime? ExpiryDate { get; set; }
 }
 
 public class CategoryDto

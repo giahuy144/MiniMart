@@ -16,6 +16,7 @@ public class Product
     public int? SupplierId { get; set; }
     public Supplier? Supplier { get; set; }
     public string Status { get; set; } = "Active"; // Active (Đang kinh doanh), Discontinued (Ngừng kinh doanh)
+    public DateTime? ExpiryDate { get; set; } // Hạn sử dụng (UTC), null = không theo dõi hạn
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
 }

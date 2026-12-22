@@ -1,4 +1,5 @@
 <div class="app-root">
+  @if (!isPhoneScan()) {
   <header class="app-navbar">
     <a class="brand" routerLink="/"
       ><span class="brand-mark">M</span><span>MiniMart</span></a
@@ -37,6 +38,9 @@
       </div>
     }
   </header>
+  }
   <main><router-outlet></router-outlet></main>
-  <app-chatbot />
+  @if (!isPhoneScan()) {
+    <app-chatbot />
+  }
 </div>

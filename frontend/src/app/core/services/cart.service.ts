@@ -17,9 +17,18 @@ export interface StoreProduct {
   categoryId?: number;
   supplierId?: number | null;
   status?: string;
+  productId?: number;
+  stockQuantity?: number;
+  expiryDate?: string | null;
 }
 export interface CartItem extends StoreProduct {
   quantity: number;
+}
+
+export interface PosMutationResult {
+  ok: boolean;
+  message?: string;
+  item?: CartItem;
 }
 const KEY = 'minimart_cart';
 const POS_KEY = 'minimart_pos_cart';
@@ -57,9 +66,54 @@ export class CartService {
       ? this.posStored().map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
       : [...this.posStored(), { ...product, quantity: 1 }]);
   }
-  setPosQuantity(id: string, quantity: number): void {
-    if (quantity < 1) return this.removeFromPos(id);
-    this.savePos(this.posStored().map((item) => item.id === id ? { ...item, quantity } : item));
+  /**
+   * Thêm sản phẩm đã quét mã vạch vào giỏ POS.
+   * - Quét trùng sản phẩm: tăng số lượng.
+   * - Không cho vượt tồn kho (stockQuantity) nếu sản phẩm có thông tin tồn kho.
+   */
+  addScannedToPos(product: StoreProduct): PosMutationResult {
+    const items = this.posStored();
+    const existing = items.find((item) => item.id === product.id);
+    const nextQuantity = (existing?.quantity ?? 0) + 1;
+    const stock = product.stockQuantity ?? existing?.stockQuantity;
+
+    if (stock != null && nextQuantity > stock) {
+      return {
+        ok: false,
+        message:
+          stock <= 0
+            ? `Sản phẩm "${product.name}" đã hết hàng.`
+            : `Sản phẩm "${product.name}" chỉ còn ${stock} trong kho, không thể thêm ${nextQuantity}.`,
+      };
+    }
+
+    const updatedItem: CartItem = existing
+      ? { ...existing, ...product, quantity: nextQuantity }
+      : { ...product, quantity: 1 };
+    const nextItems = existing
+      ? items.map((item) => (item.id === product.id ? updatedItem : item))
+      : [...items, updatedItem];
+    this.savePos(nextItems);
+    return { ok: true, item: updatedItem };
+  }
+
+  setPosQuantity(id: string, quantity: number): PosMutationResult {
+    if (quantity < 1) {
+      this.removeFromPos(id);
+      return { ok: true };
+    }
+    const existing = this.posStored().find((item) => item.id === id);
+    if (!existing) {
+      return { ok: false, message: 'Không tìm thấy sản phẩm trong đơn hàng.' };
+    }
+    if (existing.stockQuantity != null && quantity > existing.stockQuantity) {
+      return {
+        ok: false,
+        message: `Sản phẩm "${existing.name}" chỉ còn ${existing.stockQuantity} trong kho.`,
+      };
+    }
+    this.savePos(this.posStored().map((item) => (item.id === id ? { ...item, quantity } : item)));
+    return { ok: true, item: { ...existing, quantity } };
   }
   removeFromPos(id: string): void { this.savePos(this.posStored().filter((item) => item.id !== id)); }
   clearPos(): void { this.savePos([]); }

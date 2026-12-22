@@ -121,6 +121,7 @@ public class ProductBusinessService : IProductService
             CategoryId = dto.CategoryId,
             SupplierId = dto.SupplierId,
             Status = "Active",
+            ExpiryDate = dto.ExpiryDate,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -163,6 +164,7 @@ public class ProductBusinessService : IProductService
         product.CategoryId = dto.CategoryId;
         product.SupplierId = dto.SupplierId;
         product.Status = dto.Status;
+        product.ExpiryDate = dto.ExpiryDate ?? product.ExpiryDate;
         product.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
@@ -217,6 +219,7 @@ public class ProductBusinessService : IProductService
         SupplierId = product.SupplierId,
         SupplierName = product.Supplier?.Name,
         Status = product.Status,
+        ExpiryDate = product.ExpiryDate,
         CreatedAt = product.CreatedAt,
         UpdatedAt = product.UpdatedAt
     };

@@ -1,0 +1,112 @@
+<div class="barcode-sheet-page">
+  <header class="sheet-toolbar no-print">
+    <div>
+      <h1>Bảng mã vạch sản phẩm (Test POS)</h1>
+      <p>
+        Dữ liệu tải trực tiếp từ API <code>/api/products</code> (database <code>minimart_dev_product</code>).
+        Mã hợp lệ chuẩn EAN-13 dùng <strong>EAN-13</strong>; mã sai số kiểm tra dùng <strong>CODE 128</strong>.
+      </p>
+    </div>
+    <div class="toolbar-actions">
+      <a class="btn-secondary" routerLink="/pos">Về màn hình POS</a>
+      <button type="button" class="btn-secondary" (click)="loadProducts()" [disabled]="loading()">
+        Tải lại
+      </button>
+      <button type="button" class="btn-secondary" (click)="toggleUnknownTestCard()">
+        {{ includeUnknownTestCard() ? 'Ẩn mã test 404' : 'Hiện mã test 404' }}
+      </button>
+      <button type="button" class="btn-primary" (click)="printSheet()" [disabled]="loading()">
+        In giấy A4
+      </button>
+    </div>
+  </header>
+
+  @if (loading()) {
+    <div class="sheet-state">Đang tải sản phẩm từ máy chủ…</div>
+  } @else if (error()) {
+    <div class="sheet-state error" role="alert">
+      <p>{{ error() }}</p>
+      <button type="button" class="btn-primary" (click)="loadProducts()">Thử lại</button>
+    </div>
+  } @else {
+    <section class="barcode-grid">
+      @for (card of cards(); track card.id) {
+        <article class="barcode-card" [class.is-expired]="card.expired">
+          <div class="card-head">
+            <h2>{{ card.name }}</h2>
+            <span class="badge-format">{{ card.generated?.format ?? 'N/A' }}</span>
+          </div>
+
+          <div class="card-meta">
+            <span class="price">{{ card.sellingPrice | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
+            <span>ĐVT: {{ card.unit }}</span>
+            <span>SKU: {{ card.sku }}</span>
+          </div>
+
+          <div class="card-expiry">
+            @if (card.expiryDate) {
+              <span>HSD: {{ card.expiryDate.slice(0, 10).split('-').reverse().join('/') }}</span>
+              @if (card.expired) {
+                <span class="badge-expired">Đã hết hạn</span>
+              }
+            } @else {
+              <span>HSD: Không có</span>
+            }
+            @if (card.status !== 'Active') {
+              <span class="badge-expired">{{ card.status }}</span>
+            }
+          </div>
+
+          @if (card.generated; as g) {
+            <div class="barcode-box">
+              <svg
+                class="barcode-svg"
+                [attr.viewBox]="g.viewBox"
+                preserveAspectRatio="none"
+                role="img"
+                [attr.aria-label]="'Mã vạch ' + card.barcode"
+              >
+                <rect x="0" y="0" width="100%" height="100%" fill="#ffffff" />
+                @for (bar of g.bars; track $index) {
+                  <rect [attr.x]="bar.x" y="4" [attr.width]="bar.width" height="56" fill="#000000" />
+                }
+              </svg>
+              <div class="barcode-code">{{ card.barcode }}</div>
+            </div>
+          } @else {
+            <p class="barcode-invalid">Không tạo được mã vạch cho chuỗi: {{ card.barcode }}</p>
+          }
+        </article>
+      } @empty {
+        <div class="sheet-state">Chưa có sản phẩm nào trong cơ sở dữ liệu.</div>
+      }
+
+      @if (includeUnknownTestCard() && unknownTestBarcode; as g) {
+        <article class="barcode-card is-test-404">
+          <div class="card-head">
+            <h2>[Test Case] Mã không tồn tại trong hệ thống</h2>
+            <span class="badge-format">{{ g.format }}</span>
+          </div>
+          <div class="card-meta">
+            <span>Dùng để kiểm tra thông báo lỗi NOT_FOUND trên POS</span>
+          </div>
+          <div class="barcode-box">
+            <svg
+              class="barcode-svg"
+              [attr.viewBox]="g.viewBox"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="Mã vạch test không tồn tại 9990001112229"
+            >
+              <rect x="0" y="0" width="100%" height="100%" fill="#ffffff" />
+              @for (bar of g.bars; track $index) {
+                <rect [attr.x]="bar.x" y="4" [attr.width]="bar.width" height="56" fill="#000000" />
+              }
+            </svg>
+            <div class="barcode-code">9990001112229</div>
+          </div>
+        </article>
+      }
+    </section>
+  }
+</div>

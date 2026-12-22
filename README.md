@@ -5,7 +5,17 @@
 
 ---
 
-## 👥 1. Thành viên nhóm & Phân công nhiệm vụ
+## 1. Giới thiệu & Công nghệ sử dụng
+
+**MiniMart** là hệ thống quản lý bán hàng và kho cho siêu thị mini, xây dựng theo kiến trúc **Hướng dịch vụ (SOA - Service-Oriented Architecture)** gồm API Gateway, 7 microservices độc lập và ứng dụng web SPA.
+
+- **Backend:** `.NET 9`, `ASP.NET Core Web API`, `Ocelot` (API Gateway), `Entity Framework Core` (`Pomelo.EntityFrameworkCore.MySql` & `InMemory`), `JWT Bearer Authentication`, `Swagger / OpenAPI`, `xUnit` (unit test).
+- **Database:** `MySQL` (mô hình Database-per-service).
+- **Frontend:** `Angular 21` (Standalone Components, Signals), `TypeScript`, `SCSS`, `@zxing/browser` & `@zxing/library` (giải mã barcode/QR đa nền tảng iOS & Android), `qrcode` (tạo mã QR ghép nối điện thoại), `Vitest` (unit test).
+
+---
+
+## 2. Thành viên nhóm & Phân công nhiệm vụ
 
 | STT | Họ và tên | Vai trò / Phụ trách | Phạm vi dịch vụ |
 | :-: | :--- | :--- | :--- |
@@ -15,22 +25,23 @@
 | 4 | **Võ Thị Kiều Trang** | Thành viên | **Order Service** (Đơn hàng, chi tiết đơn, thanh toán, điều phối luồng mua hàng) |
 | 5 | **Trần Bảo Việt** | Thành viên | **Customer Service** (Khách hàng, tích điểm) & **Report Service** (Báo cáo thống kê) |
 
+- **Phụ trách cá nhân (người thực hiện nhánh này):** **Quét mã vạch (POS Barcode / Camera / Phone Scan), Hộp thư và Khuyến mãi** *(Lưu ý: tính năng Hộp thư hiện chưa có module/API hoàn chỉnh trong mã nguồn — trạng thái: **chưa hoàn thành**; phần Khuyến mãi trên màn hình `/pos` mới dừng ở mức bật/tắt ưu đãi cục bộ 5% — tích hợp API khuyến mãi & thanh toán POS thật: **chưa hoàn thành**)*.
+
 ---
 
-## 🏛️ 2. Kiến trúc tổng thể hệ thống (SOA)
+## 3. Kiến trúc tổng thể hệ thống (SOA)
 
-Hệ thống được thiết kế theo kiến trúc **Hướng dịch vụ (SOA - Service-Oriented Architecture)** phân tán:
-- **Client (Frontend Angular):** Giao diện Single Page Application (SPA), chỉ kết nối tập trung qua **API Gateway**, không gọi trực tiếp database hay các service nội bộ.
-- **API Gateway (Ocelot):** Đóng vai trò Reverse Proxy, điểm vào duy nhất (Single Point of Entry), định tuyến request, xác thực JWT và cấu hình CORS.
-- **7 Microservices độc lập:** Mỗi service sở hữu cơ sở dữ liệu riêng (Database-per-service pattern), giao tiếp với nhau qua HTTP/RESTful API (`IHttpClientFactory`).
-- **Thư viện dùng chung (`MiniMart.Shared`):** Chuẩn hóa định dạng phản hồi `ApiResponse<T>`, `PagedResponse<T>`, Global Exception Middleware và xác thực JWT Bearer dùng chung.
+- **Client (Frontend Angular):** Giao diện SPA kết nối tập trung qua **API Gateway** (hoặc qua proxy `/api` của Angular dev server khi phát triển).
+- **API Gateway (Ocelot):** Đóng vai trò Reverse Proxy, điểm vào duy nhất (Single Point of Entry), định tuyến request, xác thực JWT và CORS.
+- **7 Microservices độc lập:** Mỗi service sở hữu cơ sở dữ liệu riêng, giao tiếp qua HTTP/RESTful API (`IHttpClientFactory`).
+- **Thư viện dùng chung (`MiniMart.Shared`):** Chuẩn hóa `ApiResponse<T>`, `PagedResponse<T>`, `GlobalExceptionMiddleware` và cấu hình JWT Bearer dùng chung.
 
 ```text
                   ┌─────────────────────────────────────────┐
-                  │        Client (Angular 19+ SPA)         │
+                  │        Client (Angular 21 SPA)          │
                   │         http://localhost:4200           │
                   └────────────────────┬────────────────────┘
-                                       │ HTTP / JSON + JWT
+                                       │ HTTP / JSON + JWT (/api proxy)
                                        ▼
                   ┌─────────────────────────────────────────┐
                   │       API Gateway (Ocelot - C#)         │
@@ -44,7 +55,7 @@ Hệ thống được thiết kế theo kiến trúc **Hướng dịch vụ (SOA
 │ Port: 5001   │   │ Port: 5002   │          │ Port: 5003   │   │ Port: 5004   │
 └──────┬───────┘   └──────┬───────┘          └──────┬───────┘   └──────┬───────┘
        ▼                  ▼                         ▼                    ▼
-  [AuthDb]           [ProductDb]               [InventoryDb]       [PromotionDb]
+   [AuthDb]           [ProductDb]               [InventoryDb]       [PromotionDb]
 
      ┌────────────────────┼─────────────────────────┼────────────────────┐
      ▼                    ▼                         ▼                    ▼
@@ -58,69 +69,52 @@ Hệ thống được thiết kế theo kiến trúc **Hướng dịch vụ (SOA
 
 ---
 
-## 📂 3. Cấu trúc thư mục dự án
+## 4. Danh mục Cổng mạng (Ports) & Swagger API
 
-```text
-D:\SOA\MiniMart\
-├── backend/                                # Toàn bộ giải pháp Backend (.NET 9)
-│   ├── MiniMart.sln                        # Visual Studio Solution chứa 9 projects
-│   ├── run-backend.ps1                     # Script khởi chạy đồng thời toàn bộ 8 services
-│   └── src/
-│       ├── ApiGateway/                     # [Port 5000] Ocelot Gateway
-│       ├── MiniMart.Shared/                # Thư viện dùng chung (Response, JWT, Middleware)
-│       ├── AuthService/                    # [Port 5001] Quản lý User, Phân quyền & JWT
-│       ├── ProductService/                 # [Port 5002] Quản lý Sản phẩm, Danh mục, NCC
-│       ├── InventoryService/               # [Port 5003] Quản lý Tồn kho, Phiếu nhập
-│       ├── PromotionService/               # [Port 5004] Quản lý Khuyến mãi, Giảm giá
-│       ├── OrderService/                   # [Port 5005] Đơn hàng, Thanh toán, Điều phối SOA
-│       ├── CustomerService/                # [Port 5006] Khách hàng, Điểm tích lũy, Hạng thẻ
-│       └── ReportService/                  # [Port 5007] Thống kê Doanh thu, Xuất báo cáo
-│
-└── frontend/                               # Toàn bộ mã nguồn Frontend (Angular 19+)
-    ├── src/
-    │   ├── app/
-    │   │   ├── core/                       # Auth Interceptors, Guards, API Services
-    │   │   ├── shared/                     # Components dùng chung (Header, Footer, Modals)
-    │   │   └── features/                   # Các màn hình chức năng:
-    │   │       ├── auth/                   # Đăng nhập, Đăng ký
-    │   │       ├── products/               # Danh mục & Danh sách sản phẩm
-    │   │       ├── pos/                    # Bán hàng tại quầy (POS Checkout)
-    │   │       ├── inventory/              # Quản lý kho hàng & Cảnh báo tồn
-    │   │       └── reports/                # Dashboard biểu đồ & Báo cáo doanh thu
-    ├── package.json
-    └── angular.json
+| STT | Tên Service | Port | Đường dẫn Swagger Docs |
+| :-: | :--- | :---: | :--- |
+| 1 | **API Gateway** | `5000` | `http://localhost:5000` |
+| 2 | **Auth / User Service** | `5001` | `http://localhost:5001/swagger` |
+| 3 | **Product Service** | `5002` | `http://localhost:5002/swagger` |
+| 4 | **Inventory Service** | `5003` | `http://localhost:5003/swagger` |
+| 5 | **Promotion Service** | `5004` | `http://localhost:5004/swagger` |
+| 6 | **Order / Sales Service** | `5005` | `http://localhost:5005/swagger` |
+| 7 | **Customer Service** | `5006` | `http://localhost:5006/swagger` |
+| 8 | **Report Service** | `5007` | `http://localhost:5007/swagger` |
+
+---
+
+## 5. Cơ sở dữ liệu & Thứ tự import SQL
+
+Thư mục `backend/database/` hiện có 1 file SQL tổng hợp:
+1. **`backend/database/minimart_dev.sql`**: chứa cấu trúc bảng và dữ liệu mẫu cho các schema (`minimart_dev_auth`, `minimart_dev_product`, `minimart_dev_inventory`, `minimart_dev_promotion`, `minimart_dev_order`, `minimart_dev_customer`).
+
+Import bằng MySQL CLI hoặc công cụ quản trị (phpMyAdmin / MySQL Workbench / DBeaver):
+```powershell
+mysql -u root -p < backend/database/minimart_dev.sql
 ```
-
-> **Ghi chú về kiến trúc từng Service:**  
-> Mỗi service trong `backend/src/` được chia thành các tầng chuẩn:
-> - `Controllers/`: Tiếp nhận HTTP Request, validate tham số và trả về `ApiResponse<T>`.
-> - `Services/`: Xử lý nghiệp vụ logic và gọi API các service liên quan.
-> - `Repositories/`: Tầng giao tiếp và xử lý dữ liệu.
-> - `DTOs/`: Đối tượng truyền nhận dữ liệu qua API.
-> - `Models/`: Các bảng / thực thể cơ sở dữ liệu.
-> - `Data/`: Cấu hình EF Core DbContext và Seed dữ liệu ban đầu.
-> - `Migrations/`: Lịch sử di chuyển sơ đồ cơ sở dữ liệu.
+*(Nếu chạy bằng `-DatabaseProvider InMemory`, không cần import MySQL — dữ liệu seed được tạo tự động trong bộ nhớ).*
 
 ---
 
-## 🌐 4. Danh mục Cổng mạng (Ports) & Swagger API
+## 6. Biến môi trường & Cấu hình
 
-| STT | Tên Service | Port | Đường dẫn Swagger Docs | Phụ trách chính |
-| :-: | :--- | :---: | :--- | :--- |
-| 1 | **API Gateway** | `5000` | `http://localhost:5000` | Phan Nguyễn Gia Huy |
-| 2 | **Auth / User Service** | `5001` | `http://localhost:5001/swagger` | Phan Nguyễn Gia Huy |
-| 3 | **Product Service** | `5002` | `http://localhost:5002/swagger` | Hồ Minh Chí |
-| 4 | **Inventory Service** | `5003` | `http://localhost:5003/swagger` | Trần Thị Mỹ Thu |
-| 5 | **Promotion Service** | `5004` | `http://localhost:5004/swagger` | Trần Thị Mỹ Thu |
-| 6 | **Order / Sales Service** | `5005` | `http://localhost:5005/swagger` | Võ Thị Kiều Trang |
-| 7 | **Customer Service** | `5006` | `http://localhost:5006/swagger` | Trần Bảo Việt |
-| 8 | **Report Service** | `5007` | `http://localhost:5007/swagger` | Trần Bảo Việt |
+Các file `appsettings.json` trong từng service (hoặc biến môi trường hệ điều hành) sử dụng các khóa sau (không lưu mật khẩu thật hoặc khóa bí mật trong tài liệu/repo công khai):
+
+| Biến / Khóa cấu hình | Mô tả | Giá trị mẫu (placeholder) |
+| :--- | :--- | :--- |
+| `Database__Provider` | Nhà cung cấp DB (`MySql` hoặc `InMemory`) | `MySql` |
+| `ConnectionStrings__DefaultConnection` | Chuỗi kết nối MySQL của từng service | `Server=127.0.0.1;Port=3306;Database=minimart_dev_product;User=<db-user>;Password=<db-password>;CharSet=utf8mb4;` |
+| `JwtSettings__SecretKey` | Khóa ký JWT dùng chung giữa Gateway & các service | `<your-jwt-secret-key>` |
+| `InternalApi__Key` | Khóa xác thực gọi nội bộ giữa các service | `<your-internal-api-key>` |
+| `frontend/src/environments/environment.ts` | `apiUrl: ''` để đi qua `proxy.conf.json` (`/api` -> `http://localhost:5000`) | `''` |
+| `frontend/src/environments/environment.production.ts` | Địa chỉ API Gateway cho bản production | `http://localhost:5000` |
 
 ---
 
-## 🔑 5. Tài khoản mẫu để kiểm thử (Seed Accounts)
+## 7. Tài khoản mẫu để kiểm thử (Seed Accounts)
 
-Hệ thống đã được thiết lập sẵn các tài khoản demo tương ứng với 4 vai trò chính:
+Hệ thống đã thiết lập sẵn các tài khoản demo tương ứng với 4 vai trò chính:
 
 | Vai trò | Tên đăng nhập | Mật khẩu | Quyền hạn chính |
 | :--- | :--- | :--- | :--- |
@@ -131,60 +125,94 @@ Hệ thống đã được thiết lập sẵn các tài khoản demo tương �
 
 ---
 
-## 🚀 6. Hướng dẫn cài đặt & Khởi chạy hệ thống
+## 8. Hướng dẫn cài đặt & Khởi chạy hệ thống
 
-### 6.1 Khởi chạy Backend (.NET 9)
+### 8.1 Khởi chạy Backend (.NET 9)
 
-#### Cách 1: Khởi động tự động toàn bộ 8 services (Khuyến nghị)
-Mở PowerShell tại thư mục gốc của dự án:
+**Cách 1: Khởi động đồng thời toàn bộ 8 services (Khuyến nghị)**
 ```powershell
-cd D:\SOA\MiniMart\backend
+cd backend
 .\run-backend.ps1
+# Hoặc chạy không cần MySQL:
+.\run-backend.ps1 -DatabaseProvider InMemory
 ```
-*Script sẽ mở đồng thời các cửa sổ riêng biệt cho từng service và API Gateway.*
 
-#### Cách 2: Biên dịch và chạy thủ công
-1. **Biên dịch toàn bộ solution:**
-   ```powershell
-   cd D:\SOA\MiniMart\backend
-   dotnet build
-   ```
-2. **Khởi chạy API Gateway:**
-   ```powershell
-   cd D:\SOA\MiniMart\backend\src\ApiGateway
-   dotnet run
-   ```
-3. **Khởi chạy từng service cần làm việc** :
-   ```powershell
-   cd D:\SOA\MiniMart\backend\src\ProductService
-   dotnet run
-   ```
+**Cách 2: Biên dịch và chạy thủ công từng service**
+```powershell
+cd backend
+dotnet build
+```
+Sau đó mở từng terminal chạy `dotnet run` tại `backend/src/ApiGateway`, `backend/src/AuthService`, `backend/src/ProductService`, `backend/src/InventoryService`, v.v.
 
----
+### 8.2 Khởi chạy Frontend (Angular 21)
 
-### 6.2 Khởi chạy Frontend (Angular)
+```powershell
+cd frontend
+npm install
+npm start
+```
+Ứng dụng chạy tại `http://localhost:4200`.
 
-1. **Cài đặt thư viện dependencies (chỉ thực hiện ở lần đầu tiên):**
-   ```powershell
-   cd D:\SOA\MiniMart\frontend
-   np
-   ```
+**Chạy HTTPS để test camera trên điện thoại (iOS/Android):**
+- **Cách 1 (Cloudflare Tunnel — khuyên dùng cho iOS Safari):**
+  ```powershell
+  # Terminal 1 (trong thư mục frontend)
+  npm start
 
-2. **Khởi chạy Devem installlopment Server:**
-   ```powershell
-   npm start
-   # hoặc:
-   npx ng serve -o
-   ```
-*Trình duyệt sẽ tự động mở ứng dụng tại: `http://localhost:4200`.*
+  # Terminal 2 (trong thư mục frontend)
+  npm run tunnel
+  # Hoặc: npx cloudflared tunnel --url http://localhost:4200
+  ```
+  Mở đường dẫn `https://...trycloudflare.com` trên máy tính (POS), vào **Quét camera -> Camera điện thoại**, rồi dùng iPhone/Android quét mã QR.
+- **Cách 2 (LAN HTTPS tự ký):**
+  ```powershell
+  cd frontend
+  npm run start:phone
+  ```
 
 ---
 
-## 📡 7. Quy ước chuẩn giao tiếp API
+## 9. Hướng dẫn sử dụng chức năng Quét mã vạch POS (`/pos`)
 
-- **Giao thức:** RESTful API qua HTTP/JSON (chuẩn `camelCase`).
-- **Xác thực:** JWT Bearer Token gửi trong Header: `Authorization: Bearer <Token>`.
-- **Cấu trúc phản hồi thống nhất (`ApiResponse<T>`):**
+1. **Máy quét mã vạch USB:** Ở màn hình `/pos`, máy quét USB hoạt động như bàn phím tốc độ cao; POS tự bắt chuỗi ký tự quét được (kể cả khi con trỏ chưa đặt trong ô tìm kiếm) và tự thêm sản phẩm khi nhận phím `Enter`.
+2. **Nhập tay / Tìm kiếm nhanh:** Nhấn `F2` hoặc click vào ô tìm kiếm, nhập mã vạch, SKU hoặc tên sản phẩm rồi chọn từ danh sách gợi ý hoặc nhấn `Enter`.
+3. **Camera máy tính & Camera điện thoại:**
+   - Bấm **Quét camera** trên `/pos` để mở hộp thoại 2 tab:
+     - **Camera máy tính:** Dùng webcam trực tiếp qua `@zxing/browser`.
+     - **Camera điện thoại:** Tạo phiên tại `POST /api/scan-sessions`, hiển thị mã QR mở trang `/phone-scan?token=...`. Trên điện thoại, bấm **Bật camera quét mã** để quét liên tục và gửi mã về POS qua `/api/scan-sessions/phone/{token}/barcodes`.
+
+---
+
+## 10. Hướng dẫn tạo và test bảng mã vạch (`/barcode-sheet`)
+
+- Mở trực tiếp đường dẫn **`/barcode-sheet`** (hoặc bấm nút **In mã test** trên thanh công cụ màn hình `/pos`).
+- Trang tự gọi API `GET /api/products?page=1&pageSize=200` (lấy từ `minimart_dev_product.products`, không chép cứng danh sách).
+- Mã 13 số hợp lệ số kiểm tra được vẽ theo chuẩn **EAN-13**; mã sai số kiểm tra (ví dụ một số dữ liệu mẫu cũ) được vẽ theo chuẩn **CODE 128** để máy quét đọc khớp đúng chuỗi cột `Barcode` mà không làm thay đổi dữ liệu trong DB.
+- Bấm **In giấy A4** để in bố cục 2 cột nền trắng, có khoảng trống hai bên.
+
+**Các kịch bản kiểm thử chính:**
+1. **Quét trùng để tăng số lượng:** Quét cùng một mã hợp lệ nhiều lần -> số lượng tăng tương ứng.
+2. **Mã không tồn tại:** Quét thẻ `[Test Case] Mã không tồn tại` (`9990001112229`) -> POS báo lỗi không tìm thấy sản phẩm.
+3. **Sản phẩm hết hạn:** Quét *Nước tinh khiết Aquafina chai 500ml* (`8935049500010`, HSD `31/12/2025`) -> POS từ chối thêm và báo đã hết hạn sử dụng.
+4. **Vượt tồn kho:** Quét *Bánh Chocopie Orion hộp 12 cái 360g* (`8934822010101`, tồn kho mẫu `5`) đến lần thứ 6 -> POS cảnh báo vượt số lượng tồn kho.
+
+---
+
+## 11. Trạng thái hoàn thiện & Kiểm thử
+
+- **Đã hoàn thành:** Luồng quét mã vạch POS (USB, nhập tay, camera PC, camera điện thoại tương thích iOS/Android), trang tạo/in mã vạch `/barcode-sheet`, unit test frontend (`npm test -- --watch=false`) và `PosBarcode.Tests`.
+- **Chưa hoàn thành:**
+  - Chức năng **Hộp thư**: chưa có controller/service và giao diện trong repo.
+  - Thanh toán POS thật (`checkout()` gọi `OrderService`) và tra cứu thành viên qua `CustomerService` trên `/pos`: hiện mới chạy cục bộ/demo.
+  - Project test cũ `backend/tests/ProductService.Tests/ProductsBatchControllerTests.cs`: đang lỗi biên dịch do chữ ký `ProductsController` đã thay đổi trước đó.
+
+---
+
+## 12. Quy ước chuẩn giao tiếp API
+
+- **Giao thức:** RESTful API qua HTTP/JSON (`camelCase`).
+- **Xác thực:** JWT Bearer Token trong Header `Authorization: Bearer <Token>`.
+- **Cấu trúc phản hồi (`ApiResponse<T>`):**
   ```json
   {
     "success": true,
@@ -193,5 +221,5 @@ cd D:\SOA\MiniMart\backend
     "errors": null
   }
   ```
-- **Xử lý phân trang (`PagedResponse<T>`):** `?page=1&pageSize=20`.
-- **Cơ chế hoàn tác giao dịch phân tán (Rollback):** Khi tạo đơn hàng xảy ra lỗi sau bước trừ tồn kho, OrderService tự động gửi yêu cầu bù trừ (`POST /api/inventory/rollback`) để bảo toàn tính nhất quán dữ liệu giữa các microservices.
+- **Phân trang (`PagedResponse<T>`):** `?page=1&pageSize=20`.
+- **Cơ chế hoàn tác phân tán (Rollback):** Khi tạo đơn hàng lỗi sau bước trừ tồn kho, `OrderService` tự động gửi yêu cầu bù trừ (`POST /api/inventory/rollback`) để bảo toàn tính nhất quán dữ liệu giữa các microservices.

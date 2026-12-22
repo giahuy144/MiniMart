@@ -1,0 +1,201 @@
+.barcode-sheet-page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px;
+  color: #0f172a;
+}
+
+.sheet-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  background: var(--bg-surface, #fff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 14px;
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary, #475569);
+  }
+}
+
+.toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-primary,
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-primary {
+  border: none;
+  background: var(--color-primary, #1b6b45);
+  color: #fff;
+}
+
+.btn-secondary {
+  border: 1px solid var(--border-strong, #cbd5e1);
+  background: #fff;
+  color: #0f172a;
+}
+
+.sheet-state {
+  padding: 32px;
+  text-align: center;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+
+  &.error {
+    color: #b91c1c;
+    border-color: #fecaca;
+    background: #fef2f2;
+  }
+}
+
+.barcode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.barcode-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  break-inside: avoid;
+
+  &.is-expired {
+    border-color: #f87171;
+  }
+
+  &.is-test-404 {
+    border-style: dashed;
+    border-color: #94a3b8;
+  }
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+
+  h2 {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.3;
+  }
+}
+
+.badge-format {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.card-meta,
+.card-expiry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #475569;
+
+  .price {
+    font-weight: 700;
+    color: #0f172a;
+    font-size: 13px;
+  }
+}
+
+.badge-expired {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.barcode-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 14px 8px;
+  text-align: center;
+}
+
+.barcode-svg {
+  display: block;
+  width: 100%;
+  height: 92px;
+  background: #ffffff;
+  shape-rendering: crispEdges;
+}
+
+.barcode-code {
+  margin-top: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #000000;
+}
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .barcode-sheet-page {
+    max-width: none;
+    padding: 0;
+  }
+
+  .barcode-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10mm;
+  }
+
+  .barcode-card {
+    border: 1px solid #94a3b8;
+    box-shadow: none;
+  }
+}
