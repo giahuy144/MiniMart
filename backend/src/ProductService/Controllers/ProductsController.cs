@@ -97,6 +97,7 @@ public class ProductsController : ControllerBase
                     ? p.Supplier.Name
                     : null,
                 Status = p.Status,
+                ExpiryDate = p.ExpiryDate,
                 CreatedAt = p.CreatedAt,
                 UpdatedAt = p.UpdatedAt
             })
@@ -159,6 +160,7 @@ public class ProductsController : ControllerBase
                 SupplierId = p.SupplierId,
                 SupplierName = p.Supplier != null ? p.Supplier.Name : null,
                 Status = p.Status,
+                ExpiryDate = p.ExpiryDate,
                 CreatedAt = p.CreatedAt,
                 UpdatedAt = p.UpdatedAt
             })
@@ -306,6 +308,7 @@ public class ProductsController : ControllerBase
             CategoryId = dto.CategoryId,
             SupplierId = dto.SupplierId,
             Status = "Active",
+            ExpiryDate = dto.ExpiryDate,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -414,6 +417,7 @@ public class ProductsController : ControllerBase
         product.CategoryId = dto.CategoryId;
         product.SupplierId = dto.SupplierId;
         product.Status = dto.Status;
+        product.ExpiryDate = dto.ExpiryDate ?? product.ExpiryDate;
         product.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
@@ -531,6 +535,7 @@ public class ProductsController : ControllerBase
             SupplierId = product.SupplierId,
             SupplierName = product.Supplier?.Name,
             Status = product.Status,
+            ExpiryDate = product.ExpiryDate,
             CreatedAt = product.CreatedAt,
             UpdatedAt = product.UpdatedAt
         };

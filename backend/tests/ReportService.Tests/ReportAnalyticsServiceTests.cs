@@ -179,6 +179,152 @@ public class ReportAnalyticsServiceTests
     }
 
     [Fact]
+    public async Task GetRevenueReportAsync_ShouldHideEstimatedProfitAndWarn_WhenSoldProductHasZeroCostPrice()
+    {
+        var factory = CreateMockFactory(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("api/orders/stats/revenue"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { Period = "2026-12-22", OrderCount = 2, GrossAmount = 100000m, DiscountAmount = 0m, Revenue = 100000m }
+                    }))
+                };
+            }
+            if (url.Contains("api/orders/stats/best-selling"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { ProductId = 10, ProductName = "Mì WinMart", QuantitySold = 2, Revenue = 100000m }
+                    }))
+                };
+            }
+            if (url.Contains("api/products/by-ids"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { Id = 10, CategoryId = 2, CategoryName = "Mì", CostPrice = 0m }
+                    }))
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var service = new ReportAnalyticsService(factory, NullLogger<ReportAnalyticsService>.Instance);
+        var res = await service.GetRevenueReportAsync(new ReportQueryDto());
+
+        Assert.Equal(200, res.StatusCode);
+        Assert.Equal(100000m, res.Body.Data!.Data.TotalRevenue);
+        Assert.Null(res.Body.Data.Data.EstimatedProfit);
+        Assert.True(res.Body.Data.IsPartial);
+        Assert.Contains(res.Body.Data.Warnings, w => w.Contains("CostPrice <= 0"));
+    }
+
+    [Fact]
+    public async Task GetRevenueReportAsync_ShouldHideEstimatedProfitAndWarn_WhenSoldProductHasNegativeCostPrice()
+    {
+        var factory = CreateMockFactory(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("api/orders/stats/revenue"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { Period = "2026-12-22", OrderCount = 1, GrossAmount = 50000m, DiscountAmount = 0m, Revenue = 50000m }
+                    }))
+                };
+            }
+            if (url.Contains("api/orders/stats/best-selling"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { ProductId = 11, ProductName = "SP âm giá vốn", QuantitySold = 1, Revenue = 50000m }
+                    }))
+                };
+            }
+            if (url.Contains("api/products/by-ids"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { Id = 11, CategoryId = 2, CategoryName = "Mì", CostPrice = -1000m }
+                    }))
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var service = new ReportAnalyticsService(factory, NullLogger<ReportAnalyticsService>.Instance);
+        var res = await service.GetRevenueReportAsync(new ReportQueryDto());
+
+        Assert.Equal(200, res.StatusCode);
+        Assert.Equal(50000m, res.Body.Data!.Data.TotalRevenue);
+        Assert.Null(res.Body.Data.Data.EstimatedProfit);
+        Assert.True(res.Body.Data.IsPartial);
+    }
+
+    [Fact]
+    public async Task GetRevenueReportAsync_ShouldCalculateProfitNormally_WhenUnsoldProductHasZeroCostPrice()
+    {
+        var factory = CreateMockFactory(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("api/orders/stats/revenue"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { Period = "2026-12-22", OrderCount = 1, GrossAmount = 60000m, DiscountAmount = 0m, Revenue = 60000m }
+                    }))
+                };
+            }
+            if (url.Contains("api/orders/stats/best-selling"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { ProductId = 1, ProductName = "Sữa đã bán", QuantitySold = 2, Revenue = 60000m }
+                    }))
+                };
+            }
+            if (url.Contains("api/products/by-ids"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new[]
+                    {
+                        new { Id = 1, CategoryId = 1, CategoryName = "Sữa", CostPrice = 20000m },
+                        new { Id = 99, CategoryId = 1, CategoryName = "Sữa", CostPrice = 0m } // Không nằm trong best-selling
+                    }))
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var service = new ReportAnalyticsService(factory, NullLogger<ReportAnalyticsService>.Instance);
+        var res = await service.GetRevenueReportAsync(new ReportQueryDto());
+
+        Assert.Equal(200, res.StatusCode);
+        Assert.Equal(60000m, res.Body.Data!.Data.TotalRevenue);
+        Assert.Equal(20000m, res.Body.Data.Data.EstimatedProfit); // 60,000 - (2 * 20,000)
+        Assert.False(res.Body.Data.IsPartial);
+    }
+
+    [Fact]
     public async Task GetBestSellingReportAsync_ShouldBatchByIdsOver200_AndFilterByCategory()
     {
         int byIdsCalls = 0;

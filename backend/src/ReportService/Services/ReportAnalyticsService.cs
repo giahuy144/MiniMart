@@ -84,11 +84,25 @@ public class ReportAnalyticsService : IReportAnalyticsService
                 if (productOk)
                 {
                     var costMap = products.ToDictionary(p => p.Id, p => p.CostPrice);
-                    decimal totalCost = bestRes.Data.Sum(s =>
-                        costMap.TryGetValue(s.ProductId, out var cost) ? cost * s.QuantitySold : 0m);
+                    var invalidCostProductIds = bestRes.Data
+                        .Where(s => !costMap.TryGetValue(s.ProductId, out var c) || c <= 0m)
+                        .Select(s => s.ProductId)
+                        .Distinct()
+                        .ToList();
 
-                    estimatedProfit = totalRevenue - totalCost;
-                    warnings.Add("Lợi nhuận là ước tính theo tổng doanh thu thực trả trừ tổng (số lượng x giá vốn hiện tại).");
+                    if (invalidCostProductIds.Count > 0)
+                    {
+                        estimatedProfit = null;
+                        isPartial = true;
+                        warnings.Add($"Có {invalidCostProductIds.Count} sản phẩm đã bán chưa có giá vốn thực tế (CostPrice <= 0); tạm ẩn lợi nhuận ước tính để tránh sai lệch.");
+                    }
+                    else
+                    {
+                        decimal totalCost = bestRes.Data.Sum(s => costMap[s.ProductId] * s.QuantitySold);
+                        estimatedProfit = totalRevenue - totalCost;
+                        warnings.Add("Lợi nhuận là ước tính theo tổng doanh thu thực trả trừ tổng (số lượng x giá vốn hiện tại).");
+                    }
+
                     if (hitOrderLimit)
                     {
                         isPartial = true;

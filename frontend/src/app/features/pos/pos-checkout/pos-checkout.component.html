@@ -141,8 +141,11 @@
             <button
               type="button"
               class="product-card"
+              [class.product-unavailable]="!isSellable(p)"
+              [disabled]="!isSellable(p)"
               (click)="addProductToPos(p)"
-              [attr.aria-label]="'Thêm ' + p.name"
+              [attr.title]="isSellable(p) ? '' : stockBadgeLabel(p)"
+              [attr.aria-label]="isSellable(p) ? 'Thêm ' + p.name : p.name + ' - ' + stockBadgeLabel(p)"
             >
               <div class="product-thumb">
                 <app-pack-illustration
@@ -164,7 +167,7 @@
                 </div>
                 <div class="product-stock">
                   <span class="stock-dot"></span>
-                  Đã bán hôm nay: {{ p.soldToday }}
+                  {{ stockBadgeLabel(p) }}
                 </div>
               </div>
             </button>
@@ -188,14 +191,16 @@
                     <strong>{{ p.name }}</strong>
                     <small>{{ p.barcode }} · {{ p.sku }}</small>
                   </td>
-                  <td>{{ p.unit }}</td>
+                  <td>{{ p.unit }} · {{ stockBadgeLabel(p) }}</td>
                   <td class="num">{{ money(p.price) }}</td>
                   <td class="num">
                     <button
                       type="button"
                       class="bo-btn-icon"
+                      [disabled]="!isSellable(p)"
                       (click)="addProductToPos(p)"
-                      [attr.aria-label]="'Thêm ' + p.name"
+                      [attr.title]="isSellable(p) ? '' : stockBadgeLabel(p)"
+                      [attr.aria-label]="isSellable(p) ? 'Thêm ' + p.name : p.name + ' - ' + stockBadgeLabel(p)"
                     >
                       <app-icon name="plus" [size]="16" />
                     </button>
