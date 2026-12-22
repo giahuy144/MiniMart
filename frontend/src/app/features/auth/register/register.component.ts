@@ -37,6 +37,11 @@ export class RegisterComponent {
       this.errorMsg.set('Vui lòng điền đầy đủ thông tin.');
       return;
     }
+    const phone = this.form.phoneNumber.trim();
+    if (!/^(\+84|0)[0-9]{8,10}$/.test(phone)) {
+      this.errorMsg.set('Số điện thoại không đúng định dạng (ví dụ: 0901234567 hoặc +84901234567).');
+      return;
+    }
     if (!/(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,}/.test(this.form.password)) {
       this.errorMsg.set('Mật khẩu cần ít nhất 8 ký tự, gồm chữ hoa, chữ thường và chữ số.');
       return;
@@ -50,7 +55,7 @@ export class RegisterComponent {
       username: this.form.email.trim().toLowerCase().split('@')[0],
       fullName: this.form.fullName.trim(),
       email: this.form.email.trim().toLowerCase(),
-      phoneNumber: this.form.phoneNumber.trim(),
+      phoneNumber: phone,
       password: this.form.password,
     };
     this.auth.register(payload).subscribe({
@@ -64,7 +69,8 @@ export class RegisterComponent {
       error: (e) => {
         this.isLoading.set(false);
         this.errorMsg.set(
-          e?.error?.message ||
+          e?.error?.errors?.[0] ||
+            e?.error?.message ||
             'Không thể kết nối đến máy chủ. Vui lòng kiểm tra Backend đang chạy.',
         );
       },

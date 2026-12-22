@@ -1,8 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule, Router } from '@angular/router';
+import { ActivatedRoute, RouterModule, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { AuthService } from '../../../core/services/auth.service';
+import { AuthService, UNSUPPORTED_ROLE_MESSAGE } from '../../../core/services/auth.service';
 import { LoginRequest } from '../../../core/models/auth.model';
 import { environment } from '../../../../environments/environment';
 @Component({
@@ -27,7 +27,12 @@ export class LoginComponent {
   constructor(
     private auth: AuthService,
     private router: Router,
-  ) {}
+    private route: ActivatedRoute,
+  ) {
+    if (this.route.snapshot.queryParamMap.get('reason') === 'unsupported-role') {
+      this.errorMsg.set(UNSUPPORTED_ROLE_MESSAGE);
+    }
+  }
   onSubmit(): void {
     this.errorMsg.set('');
     if (!this.form.email.trim() || !this.form.password.trim()) {
@@ -38,8 +43,15 @@ export class LoginComponent {
     this.auth.login({ ...this.form, email: this.form.email.trim().toLowerCase() }).subscribe({
       next: (r) => {
         this.isLoading.set(false);
-        if (r.success) {
-          this.router.navigateByUrl(this.auth.homePathForRole(r.data?.role));
+        if (r.success && r.data) {
+          if (!this.auth.isSupportedRole(r.data.role)) {
+            this.auth.clearSession();
+            this.errorMsg.set(UNSUPPORTED_ROLE_MESSAGE);
+            return;
+          }
+          const rawReturn = this.route.snapshot.queryParamMap.get('returnUrl') || '';
+          const safeReturn = rawReturn.startsWith('/') && !rawReturn.startsWith('//') ? rawReturn : '';
+          this.router.navigateByUrl(safeReturn || this.auth.homePathForRole(r.data.role));
         } else this.errorMsg.set(r.message || 'Đăng nhập thất bại.');
       },
       error: (e) => {

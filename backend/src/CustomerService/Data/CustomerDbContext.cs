@@ -26,7 +26,6 @@ public class CustomerDbContext : DbContext
             entity.Property(e => e.PhoneNumber).HasMaxLength(20);
             entity.Property(e => e.Tier).HasMaxLength(30).IsRequired();
             entity.Property(e => e.TotalSpent).HasPrecision(18, 2);
-            entity.Property(e => e.Version).IsConcurrencyToken();
         });
 
         modelBuilder.Entity<PointHistory>(entity =>

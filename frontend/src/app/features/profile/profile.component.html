@@ -1,0 +1,174 @@
+<div [class]="isCustomer() ? 'cust-profile-page' : 'bo-page'">
+  <div [class]="isCustomer() ? 'cust-profile-head' : 'bo-page-head'">
+    <div>
+      <h1 [class]="isCustomer() ? 'cust-title' : 'bo-page-title'">Hồ sơ cá nhân</h1>
+      <p [class]="isCustomer() ? 'cust-sub' : 'bo-page-sub'">Quản lý thông tin tài khoản, bảo mật và quyền lợi thành viên.</p>
+    </div>
+    @if (!isCustomer()) {
+      <button type="button" class="bo-btn-secondary" (click)="auth.logout()">
+        <app-icon name="logout" [size]="16" />
+        Đăng xuất
+      </button>
+    }
+  </div>
+
+  @if (loading()) {
+    <div class="profile-panel">
+      <app-loading label="Đang tải hồ sơ cá nhân..." />
+    </div>
+  } @else if (loadError()) {
+    <app-empty-state icon="alert" title="Không tải được hồ sơ" [description]="loadError()">
+      <button type="button" class="bo-btn-secondary" (click)="loadProfile()">Thử lại</button>
+    </app-empty-state>
+  } @else {
+    @if (missingCustomerProfile()) {
+      <div class="profile-banner" role="alert">
+        <strong>Chưa có hồ sơ khách hàng:</strong> {{ missingCustomerProfile() }}
+        <span>Vui lòng liên hệ nhân viên quầy hoặc quản trị viên để bổ sung số điện thoại.</span>
+      </div>
+    }
+
+    <div class="profile-grid">
+      <section [class]="isCustomer() ? 'cust-card profile-summary' : 'bo-panel profile-summary'">
+        <div class="profile-avatar">{{ initials() }}</div>
+        <h2 class="profile-name">{{ customerProfile()?.fullName || authUser()?.fullName || auth.fullName() }}</h2>
+        <p class="profile-email">{{ authUser()?.email }}</p>
+        <div class="profile-badges">
+          <app-badge variant="success">{{ roleLabel() }}</app-badge>
+          @if (customerProfile(); as c) {
+            <app-badge variant="warning">Hạng {{ c.tier }}</app-badge>
+          }
+        </div>
+        <dl class="profile-meta">
+          <div><dt>Tên đăng nhập</dt><dd>{{ authUser()?.username || '—' }}</dd></div>
+          <div><dt>Số điện thoại</dt><dd>{{ customerProfile()?.phoneNumber || authUser()?.phoneNumber || '—' }}</dd></div>
+          <div><dt>Ngày tạo</dt><dd>{{ (customerProfile()?.createdAt || authUser()?.createdAt) | date:'dd/MM/yyyy' }}</dd></div>
+        </dl>
+      </section>
+
+      @if (isCustomer() && customerProfile(); as c) {
+        <section class="cust-card tier-card">
+          <h3>Thẻ thành viên MiniMart</h3>
+          <div class="tier-stats">
+            <div><span>Điểm tích lũy</span><strong>{{ c.points.toLocaleString('vi-VN') }} điểm</strong></div>
+            <div><span>Tổng chi tiêu</span><strong>{{ c.totalSpent | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</strong></div>
+          </div>
+          <div class="tier-progress-track">
+            <div class="tier-progress-fill" [style.width.%]="tierProgress().progressPct"></div>
+          </div>
+          @if (tierProgress().nextTier) {
+            <p class="tier-note">
+              Còn <strong>{{ tierProgress().remaining | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</strong> để lên hạng <strong>{{ tierProgress().nextTier }}</strong> ({{ tierProgress().progressPct }}%).
+            </p>
+          } @else {
+            <p class="tier-note">Bạn đang ở hạng cao nhất (Kim Cương).</p>
+          }
+        </section>
+      }
+
+      <section [class]="isCustomer() ? 'cust-card' : 'bo-panel profile-card'">
+        <h3 class="section-title">Cập nhật thông tin</h3>
+        <form class="profile-form" (ngSubmit)="saveProfile()">
+          @if (profileError()) {
+            <p class="form-err">{{ profileError() }}</p>
+          }
+          <label class="form-lbl">Họ và tên *
+            <input name="fullName" class="bo-field" [ngModel]="profileForm().fullName" (ngModelChange)="updateProfileField('fullName', $event)" required />
+          </label>
+          <label class="form-lbl">Số điện thoại *
+            <input name="phoneNumber" class="bo-field" [ngModel]="profileForm().phoneNumber" (ngModelChange)="updateProfileField('phoneNumber', $event)" placeholder="0901234567" required />
+          </label>
+          @if (isCustomer() && customerProfile()) {
+            <label class="form-lbl">Email
+              <input name="email" type="email" class="bo-field" [ngModel]="profileForm().email" (ngModelChange)="updateProfileField('email', $event)" />
+            </label>
+            <label class="form-lbl">Địa chỉ
+              <input name="address" class="bo-field" [ngModel]="profileForm().address" (ngModelChange)="updateProfileField('address', $event)" />
+            </label>
+          }
+          <div class="form-btns">
+            <button type="button" class="bo-btn-secondary" (click)="resetProfileForm()">Hủy thay đổi</button>
+            <button type="submit" class="bo-btn-primary" [disabled]="savingProfile() || (isCustomer() && !customerProfile())">
+              {{ savingProfile() ? 'Đang lưu...' : 'Lưu thông tin' }}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section [class]="isCustomer() ? 'cust-card' : 'bo-panel profile-card'">
+        <h3 class="section-title">Đổi mật khẩu</h3>
+        <form class="profile-form" (ngSubmit)="savePassword()">
+          @if (pwdError()) {
+            <p class="form-err">{{ pwdError() }}</p>
+          }
+          <label class="form-lbl">Mật khẩu hiện tại *
+            <input name="oldPassword" type="password" class="bo-field" [ngModel]="pwdForm().oldPassword" (ngModelChange)="updatePwdField('oldPassword', $event)" required />
+          </label>
+          <label class="form-lbl">Mật khẩu mới *
+            <input name="newPassword" type="password" class="bo-field" [ngModel]="pwdForm().newPassword" (ngModelChange)="updatePwdField('newPassword', $event)" required />
+          </label>
+          <label class="form-lbl">Xác nhận mật khẩu mới *
+            <input name="confirmPassword" type="password" class="bo-field" [ngModel]="pwdForm().confirmPassword" (ngModelChange)="updatePwdField('confirmPassword', $event)" required />
+          </label>
+          <div class="form-btns">
+            <button type="submit" class="bo-btn-primary" [disabled]="savingPwd()">
+              {{ savingPwd() ? 'Đang cập nhật...' : 'Đổi mật khẩu' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    @if (isCustomer() && customerProfile()) {
+      <div class="profile-grid bottom-grid">
+        <section class="cust-card">
+          <div class="card-head-row">
+            <h3 class="section-title">Lịch sử điểm</h3>
+          </div>
+          @if (pointsHistory().length > 0) {
+            <div class="list-rows">
+              @for (h of pointsHistory(); track h.id) {
+                <div class="list-row">
+                  <div>
+                    <strong>{{ h.transactionType }}</strong>
+                    <span class="row-sub">{{ h.reason }} · {{ h.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+                  </div>
+                  <div class="row-right">
+                    <span [class]="h.pointsChanged >= 0 ? 'pts-plus' : 'pts-minus'">
+                      {{ h.pointsChanged >= 0 ? '+' : '' }}{{ h.pointsChanged }} điểm
+                    </span>
+                    <span class="row-sub">Còn {{ h.pointsBalanceAfter }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          } @else {
+            <p class="row-empty">Chưa có giao dịch điểm tích lũy nào.</p>
+          }
+        </section>
+
+        <section class="cust-card">
+          <div class="card-head-row">
+            <h3 class="section-title">Đơn hàng gần đây</h3>
+            <a routerLink="/orders" class="link-all">Xem tất cả</a>
+          </div>
+          @if (recentOrders().length > 0) {
+            <div class="list-rows">
+              @for (o of recentOrders(); track o.id) {
+                <div class="list-row">
+                  <div>
+                    <strong>#{{ o.orderNumber }}</strong>
+                    <span class="row-sub">{{ o.createdAt | date:'dd/MM/yyyy HH:mm' }} · {{ o.status }}</span>
+                  </div>
+                  <strong>{{ o.totalAmount | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</strong>
+                </div>
+              }
+            </div>
+          } @else {
+            <p class="row-empty">Bạn chưa có đơn hàng nào.</p>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>

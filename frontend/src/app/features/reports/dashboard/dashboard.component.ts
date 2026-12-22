@@ -3,6 +3,16 @@ import { Component, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TOP_SELLING_PRODUCTS } from '../../../core/data/demo-catalog.data';
 import { environment } from '../../../../environments/environment';
+import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
+import { BadgeComponent } from '../../../shared/components/badge/badge.component';
+import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
+import { LoadingComponent } from '../../../shared/components/loading/loading.component';
+import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
+import { ToastService } from '../../../core/services/toast.service';
+import { BackofficeDataService } from '../../../core/services/backoffice-data.service';
+import { HttpClient } from '@angular/common/http';
+import { OrderApiService, mapPaymentMethodLabel } from '../../../core/services/order-api.service';
+import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
 
 type ReportRange = 'today' | '7d' | '30d';
 
@@ -81,7 +91,15 @@ const FIXED_PAYMENT_SPLIT: Record<ReportRange, { cashPct: number; transferPct: n
   '30d': { cashPct: 61, transferPct: 39 },
 };
 
-const LOW_STOCK_ALERTS = [
+interface LowStockAlert {
+  sku: string;
+  name: string;
+  qty: string;
+  status: string;
+  danger: boolean;
+}
+
+const LOW_STOCK_ALERTS: LowStockAlert[] = [
   { sku: 'SKU-WATER-02', name: 'Nước khoáng Lavie 500ml', qty: '0 chai', status: 'Hết hàng', danger: true },
   { sku: 'SKU-MILK-01', name: 'Sữa tươi Vinamilk 100% 1L', qty: '18 hộp', status: 'Sắp hết', danger: false },
   { sku: 'SKU-FRUIT-01', name: 'Táo đỏ nhập khẩu', qty: '12 kg', status: 'Sắp hết', danger: false },
@@ -97,16 +115,141 @@ const RECENT_ORDERS: RecentOrderRow[] = [
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, CurrencyPipe, RouterLink],
+  imports: [
+    CommonModule,
+    CurrencyPipe,
+    RouterLink,
+    AppIconComponent,
+    BadgeComponent,
+    EmptyStateComponent,
+    LoadingComponent,
+    PackIllustrationComponent,
+  ],
   templateUrl: './dashboard.component.html',
   styleUrls: ['./dashboard.component.scss'],
 })
 export class DashboardComponent {
   readonly isDemoMode = environment.demoMode;
+  readonly isLoading = signal(false);
+  readonly errorMsg = signal('');
   readonly range = signal<ReportRange>('today');
   readonly lowStockAlerts = LOW_STOCK_ALERTS;
   readonly recentOrders = RECENT_ORDERS;
   readonly exportMsg = signal('');
+  readonly kpiIcons = ['cash', 'receipt', 'tag', 'users'];
+
+  readonly apiLowStockAlerts = signal<LowStockAlert[]>([]);
+  readonly apiBestSelling = signal<Array<{ name: string; unit: string; qty: number; revenue: number; pct: number }>>([]);
+  readonly apiRecentOrders = signal<RecentOrderRow[]>([]);
+  readonly recentOrdersLoading = signal(false);
+  readonly recentOrdersError = signal('');
+
+  constructor(
+    private readonly toast: ToastService,
+    private readonly store: BackofficeDataService,
+    private readonly orderApi: OrderApiService,
+    private readonly catalogFacade: CatalogFacadeService,
+    private readonly http: HttpClient,
+  ) {
+    if (!environment.demoMode) {
+      this.loadRecentOrders();
+      this.loadLowStockAlerts();
+      this.loadBestSelling();
+    }
+  }
+
+  private loadLowStockAlerts(): void {
+    this.catalogFacade.load().subscribe({
+      next: (items) => {
+        const alerts: LowStockAlert[] = items
+          .filter((i) => i.isLowStock || (i.quantity !== null && i.quantity <= i.minStockLevel))
+          .slice(0, 6)
+          .map((i) => ({
+            name: i.name,
+            sku: i.sku,
+            qty: `Còn ${i.quantity ?? 0}/${i.minStockLevel} ${i.unit}`,
+            status: (i.quantity ?? 0) === 0 ? 'Hết hàng' : 'Sắp hết',
+            danger: (i.quantity ?? 0) === 0,
+          }));
+        this.apiLowStockAlerts.set(alerts);
+      },
+      error: () => this.apiLowStockAlerts.set([]),
+    });
+  }
+
+  private loadBestSelling(): void {
+    this.http
+      .get<{ success: boolean; data: Array<{ productId: number; productName: string; quantitySold: number; revenue: number }> }>(
+        `${environment.apiUrl}/api/orders/stats/best-selling`,
+      )
+      .subscribe({
+        next: (res) => {
+          const raw = res?.data ?? [];
+          const maxQty = Math.max(...raw.map((x) => x.quantitySold), 1);
+          this.apiBestSelling.set(
+            raw.slice(0, 5).map((x) => ({
+              name: x.productName,
+              unit: 'đơn vị',
+              qty: x.quantitySold,
+              revenue: x.revenue,
+              pct: Math.round((x.quantitySold / maxQty) * 100),
+            })),
+          );
+        },
+        error: () => this.apiBestSelling.set([]),
+      });
+  }
+
+  readonly displayLowStockAlerts = computed<LowStockAlert[]>(() =>
+    environment.demoMode ? this.lowStockAlerts : this.apiLowStockAlerts(),
+  );
+
+  loadRecentOrders(): void {
+    this.recentOrdersLoading.set(true);
+    this.recentOrdersError.set('');
+    this.orderApi.getOrders({ page: 1, pageSize: 6 }).subscribe({
+      next: (res) => {
+        const rows: RecentOrderRow[] = (res.data ?? []).map((o) => ({
+          code: o.orderNumber || o.id,
+          time: new Date(o.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+          customer: o.customerName || 'Khách lẻ',
+          method: mapPaymentMethodLabel(o.payments?.[0]?.paymentMethod ?? 'Cash'),
+          status: o.status.toLowerCase() === 'confirmed' ? 'Hoàn thành' : 'Đang giao',
+          total: o.totalAmount,
+        }));
+        this.apiRecentOrders.set(rows);
+        this.recentOrdersLoading.set(false);
+      },
+      error: (err) => {
+        this.apiRecentOrders.set([]);
+        this.recentOrdersLoading.set(false);
+        const msg = err?.status === 401
+          ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+          : err?.status === 403
+            ? 'Bạn không có quyền xem đơn hàng gần đây.'
+            : err?.error?.message || 'Không thể tải danh sách đơn hàng gần đây từ máy chủ.';
+        this.recentOrdersError.set(msg);
+      },
+    });
+  }
+
+  readonly displayRecentOrders = computed<RecentOrderRow[]>(() => {
+    if (!environment.demoMode) {
+      return this.apiRecentOrders();
+    }
+    const posOrders = this.store.orders();
+    if (posOrders.length > 0) {
+      return posOrders.slice(0, 6).map((o) => ({
+        code: o.id,
+        time: o.createdAt,
+        customer: o.customer,
+        method: o.paymentLabel,
+        status: o.status === 'Hoàn thành' ? 'Hoàn thành' : 'Đang giao',
+        total: o.total,
+      }));
+    }
+    return this.recentOrders;
+  });
 
   readonly kpis = computed(() => FIXED_KPI[this.range()]);
   readonly revenueSeries = computed(() => FIXED_SERIES[this.range()]);
@@ -116,8 +259,10 @@ export class DashboardComponent {
     Math.max(...this.revenueSeries().map((p) => p.value), 1),
   );
 
-  // Dùng chung nguồn TOP_SELLING_PRODUCTS với kệ bán chạy POS
   readonly topProducts = computed(() => {
+    if (!environment.demoMode) {
+      return this.apiBestSelling();
+    }
     const r = this.range();
     const list = TOP_SELLING_PRODUCTS.slice(0, 5).map((p) => {
       const qty = r === 'today' ? p.soldToday : r === '7d' ? p.sold7d : p.sold30d;
@@ -153,6 +298,7 @@ export class DashboardComponent {
     a.click();
     URL.revokeObjectURL(url);
     this.exportMsg.set(`Đã xuất file minimart-bao-cao-${rLabel}.csv`);
+    this.toast.show(`Đã xuất file minimart-bao-cao-${rLabel}.csv`, 'success');
     setTimeout(() => this.exportMsg.set(''), 3000);
   }
 }

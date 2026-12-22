@@ -150,6 +150,86 @@ public class CustomerRepository : ICustomerRepository
         }
     }
 
+    public async Task<bool> TryDeductPointsAtomicAsync(int customerId, int points, CancellationToken ct = default)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            var c = await _context.Customers.FirstOrDefaultAsync(x => x.Id == customerId && x.Points >= points, ct);
+            if (c == null) return false;
+            c.Points -= points;
+            await _context.SaveChangesAsync(ct);
+            return true;
+        }
+
+        // UPDATE nguyên tử có điều kiện để tránh âm điểm khi gọi đồng thời
+        var affected = await _context.Customers
+            .Where(c => c.Id == customerId && c.Points >= points)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Points, c => c.Points - points), ct);
+        return affected > 0;
+    }
+
+    public async Task<Customer?> AddPointsAtomicAsync(int customerId, int points, decimal orderTotal, CancellationToken ct = default)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            var c = await _context.Customers.FirstOrDefaultAsync(x => x.Id == customerId, ct);
+            if (c == null) return null;
+            c.Points += points;
+            c.TotalSpent += orderTotal;
+            c.UpdateTier();
+            await _context.SaveChangesAsync(ct);
+            return c;
+        }
+
+        var affected = await _context.Customers
+            .Where(c => c.Id == customerId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Points, c => c.Points + points)
+                .SetProperty(c => c.TotalSpent, c => c.TotalSpent + orderTotal), ct);
+        if (affected == 0) return null;
+
+        _context.ChangeTracker.Clear();
+        var updated = await _context.Customers.FirstOrDefaultAsync(x => x.Id == customerId, ct);
+        if (updated != null)
+        {
+            var oldTier = updated.Tier;
+            updated.UpdateTier();
+            if (updated.Tier != oldTier)
+            {
+                await _context.SaveChangesAsync(ct);
+            }
+        }
+        return updated;
+    }
+
+    public async Task<Customer?> RollbackPointsAtomicAsync(
+        int customerId,
+        int pointsToDeduct,
+        int pointsToRefund,
+        decimal spentToDeduct,
+        CancellationToken ct = default)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            var c = await _context.Customers.FirstOrDefaultAsync(x => x.Id == customerId, ct);
+            if (c == null) return null;
+            c.Points = Math.Max(0, c.Points - pointsToDeduct) + pointsToRefund;
+            c.TotalSpent = Math.Max(0m, c.TotalSpent - spentToDeduct);
+            await _context.SaveChangesAsync(ct);
+            return c;
+        }
+
+        var affected = await _context.Customers
+            .Where(c => c.Id == customerId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Points, c => (c.Points >= pointsToDeduct ? c.Points - pointsToDeduct : 0) + pointsToRefund)
+                .SetProperty(c => c.TotalSpent, c => c.TotalSpent >= spentToDeduct ? c.TotalSpent - spentToDeduct : 0m), ct);
+        if (affected == 0) return null;
+
+        _context.ChangeTracker.Clear();
+        return await _context.Customers.FirstOrDefaultAsync(x => x.Id == customerId, ct);
+    }
+
     public void ClearTracker() => _context.ChangeTracker.Clear();
 
     public Task<int> SaveChangesAsync(CancellationToken ct = default) =>

@@ -51,8 +51,15 @@
           <span>Tổng cộng</span
           ><strong>{{ cart.subtotal() | currency: 'VND' : 'symbol' : '1.0-0' : 'vi-VN' }}</strong>
         </div>
-        <button disabled>Đặt hàng</button>
-        <p>Thông tin giao nhận và thanh toán sẽ được bổ sung trong bước đặt hàng.</p>
+        @if (!auth.isLoggedIn()) {
+          <a routerLink="/login" [queryParams]="{ returnUrl: '/cart' }" class="guest-login-cta" style="display:block;text-align:center;text-decoration:none;padding:12px;border-radius:10px;background:var(--color-primary,#1f6f50);color:#fff;font-weight:600;margin-top:12px">
+            Đăng nhập để đặt hàng
+          </a>
+          <p>Vui lòng đăng nhập để đặt hàng. Giỏ hàng hiện tại vẫn được giữ nguyên.</p>
+        } @else {
+          <button disabled>Đặt hàng</button>
+          <p>Thông tin giao nhận và thanh toán sẽ được bổ sung trong bước đặt hàng.</p>
+        }
       </aside>
     </div>
   } @else {

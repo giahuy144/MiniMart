@@ -1,109 +1,415 @@
-<div class="inventory-page">
-  <div class="header-actions">
+<div class="inv-page">
+  <div class="inv-header">
     <div>
-      <h2 class="page-title">Quản lý tồn kho & cảnh báo sắp hết</h2>
-      <p class="page-subtitle">Theo dõi định mức tồn tối thiểu và tạo phiếu nhập hàng.</p>
+      <h1 class="inv-title">Quản lý kho</h1>
+      <p class="inv-subtitle">Theo dõi định mức tồn tối thiểu, điều chỉnh số lượng và tạo phiếu nhập hàng.</p>
     </div>
-    <div class="action-buttons" id="stock-intake">
-      <button class="btn btn-outline" type="button" (click)="openProductModal()">+ Thêm sản phẩm</button>
-      <button class="btn btn-primary" type="button" (click)="openReceipt()">+ Tạo phiếu nhập hàng</button>
+    <div class="inv-actions" id="stock-intake">
+      <button type="button" class="bo-btn-secondary" (click)="openProductModal()">
+        <app-icon name="plus" [size]="16" />
+        Thêm sản phẩm
+      </button>
+      <button type="button" class="bo-btn-secondary" (click)="openReceipt()">
+        <app-icon name="receipt" [size]="16" />
+        Tạo phiếu nhập
+      </button>
+      <button type="button" class="bo-btn-primary" (click)="openAdjust()">
+        <app-icon name="plus" [size]="16" />
+        Điều chỉnh tồn kho
+      </button>
     </div>
   </div>
 
-  <div class="kpi-grid">
-    <div class="kpi-card"><span class="kpi-label">Mặt hàng đang theo dõi</span><span class="kpi-value">{{ receivedCount() }}</span><span class="kpi-sub">Sản phẩm trong danh sách</span></div>
-    <div class="kpi-card"><span class="kpi-label">Tồn kho an toàn</span><span class="kpi-value text-emerald">{{ safeCount() }}</span><span class="kpi-sub">Vượt mức tồn tối thiểu</span></div>
-    <div class="kpi-card border-warning"><span class="kpi-label text-warning">Sắp hết hàng</span><span class="kpi-value text-warning">{{ lowCount() }}</span><span class="kpi-sub">Cần nhập thêm</span></div>
-    <div class="kpi-card border-danger"><span class="kpi-label text-danger">Hết hàng</span><span class="kpi-value text-danger">{{ outCount() }}</span><span class="kpi-sub">Tồn kho bằng 0</span></div>
-  </div>
-
-  <div class="filter-bar"><input type="text" placeholder="Tìm theo tên sản phẩm, mã SKU..." class="search-input" /><select class="filter-select"><option>Tất cả trạng thái</option><option>Chỉ hàng sắp hết</option><option>Hết hàng</option><option>Đủ tồn kho</option></select></div>
-
-  <div class="table-card"><table class="inventory-table">
-    <thead><tr><th>Mã SKU / Barcode</th><th>Tên hàng hóa</th><th>Danh mục</th><th class="text-right">Tồn thực tế</th><th class="text-right">Tồn tối thiểu</th><th>Trạng thái</th><th>Cập nhật lần cuối</th><th class="text-center">Thao tác</th></tr></thead>
-    <tbody>@for (item of items(); track item.id) {
-      <tr [class.row-warning]="item.quantity > 0 && item.quantity <= item.minimum" [class.row-danger]="item.quantity === 0">
-        <td class="font-mono">{{ item.sku }}</td><td class="font-bold">{{ item.name }}</td><td>{{ item.category }}</td>
-        <td class="text-right font-mono font-bold" [class.text-warning]="item.quantity > 0 && item.quantity <= item.minimum" [class.text-danger]="item.quantity === 0" [class.text-emerald]="item.quantity > item.minimum">{{ item.quantity }} {{ item.unit }}</td>
-        <td class="text-right font-mono">{{ item.minimum }} {{ item.unit }}</td>
-        <td>@if (item.quantity === 0) { <span class="badge badge-danger">Hết hàng</span> } @else if (item.quantity <= item.minimum) { <span class="badge badge-warning">Sắp hết hàng</span> } @else { <span class="badge badge-success">An toàn</span> }</td>
-        <td>{{ item.updatedAt }}</td><td class="text-center"><button class="btn-action" type="button">Lịch sử thẻ kho</button>
-          @if (item.quantity === 0) { <button class="btn-action-danger" type="button" (click)="openReceipt(item, true)">Nhập khẩn cấp</button> }
-          @else if (item.quantity <= item.minimum) { <button class="btn-action-primary" type="button" (click)="openReceipt(item)">Nhập kho</button> }
-          @else { <button class="btn-action" type="button" (click)="openReceipt(item)">Nhập kho</button> }
-          @if (item.isManual) {
-            <button class="btn-action" type="button" (click)="openProductModal(item)">Sửa</button>
-            <button class="btn-action-danger" type="button" (click)="deleteProduct(item.id)">Xóa</button>
-          }
-        </td>
-      </tr>
-    } @empty { <tr><td colspan="8" class="empty-stock">Chưa có mặt hàng trong kho.</td></tr> }</tbody>
-  </table></div>
-
-  @if (receiptOpen()) {
-    <div class="dialog-backdrop" (click)="receiptOpen.set(false)">
-      <section class="receipt-dialog" role="dialog" aria-modal="true" aria-labelledby="receipt-title" (click)="$event.stopPropagation()">
-        <button class="dialog-close" type="button" aria-label="Đóng" (click)="receiptOpen.set(false)">×</button>
-        <p class="dialog-eyebrow">{{ urgentReceipt() ? 'NHẬP BỔ SUNG KHẨN CẤP' : 'QUẢN LÝ KHO' }}</p>
-        <h2 id="receipt-title">{{ urgentReceipt() ? 'Nhập khẩn cấp' : 'Tạo phiếu nhập hàng' }}</h2>
-        <p class="dialog-description">{{ urgentReceipt() ? 'Bổ sung tồn kho cho mặt hàng đang hết hàng.' : 'Chọn mặt hàng và khai báo số lượng nhập kho.' }}</p>
-        <form #receiptForm="ngForm" (ngSubmit)="submitReceipt()">
-          <label>Sản phẩm
-            <select name="productId" [ngModel]="selectedProductId()" (ngModelChange)="selectedProductId.set($event)" required>
-              <option value="" disabled>Chọn sản phẩm cần nhập</option>
-              @for (item of items(); track item.id) { <option [value]="item.id">{{ item.name }} — {{ item.sku }}</option> }
-            </select>
-          </label>
-          <label>Số lượng nhập
-            <div class="quantity-input"><input name="quantity" type="number" min="1" step="1" [ngModel]="quantityToReceive()" (ngModelChange)="quantityToReceive.set($event)" required /><span>{{ unitFor(selectedProductId()) }}</span></div>
-          </label>
-          <label>Nhà cung cấp<input name="supplier" [ngModel]="supplier()" (ngModelChange)="supplier.set($event)" placeholder="Nhập tên nhà cung cấp" /></label>
-          <label>Ghi chú<textarea name="note" rows="3" [ngModel]="receiptNote()" (ngModelChange)="receiptNote.set($event)" placeholder="Số chứng từ hoặc ghi chú thêm"></textarea></label>
-          <div class="dialog-actions"><button type="button" class="cancel-button" (click)="receiptOpen.set(false)">Hủy</button><button type="submit" class="save-receipt" [disabled]="receiptForm.invalid || !selectedProductId()">{{ urgentReceipt() ? 'Xác nhận nhập khẩn cấp' : 'Lưu phiếu nhập' }}</button></div>
-        </form>
-      </section>
+  <!-- Banner cảnh báo sắp hết hàng theo đúng bản React -->
+  @if (alertCount() > 0) {
+    <div class="inv-alert" role="status">
+      <app-icon name="box" [size]="20" />
+      <p>
+        <strong>{{ alertCount() }} sản phẩm sắp hết hàng.</strong>
+        Hãy kiểm tra và bổ sung tồn kho kịp thời.
+      </p>
     </div>
   }
 
-  @if (productModalOpen()) {
-    <div class="dialog-backdrop" (click)="productModalOpen.set(false)">
-      <section class="receipt-dialog" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" (click)="$event.stopPropagation()">
-        <button class="dialog-close" type="button" aria-label="Đóng" (click)="productModalOpen.set(false)">×</button>
-        <p class="dialog-eyebrow">QUẢN LÝ KHO SẢN PHẨM</p>
-        <h2 id="product-modal-title">{{ editingProductId() ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm mới' }}</h2>
-        <p class="dialog-description">Nhập thông tin sản phẩm để theo dõi tồn kho và cảnh báo định mức.</p>
-        @if (productError()) { <p style="color:#b91c1c;font-size:13px;margin:0 0 12px;font-weight:600">{{ productError() }}</p> }
-        <form (ngSubmit)="saveProduct()">
-          <label>Tên sản phẩm *
-            <input name="pName" [ngModel]="productForm().name" (ngModelChange)="updateProductField('name', $event)" placeholder="Ví dụ: Sữa tươi Vinamilk 1L" required />
-          </label>
-          <label>Mã sản phẩm / SKU (để trống sẽ tự sinh)
-            <input name="pSku" [ngModel]="productForm().sku" (ngModelChange)="updateProductField('sku', $event)" placeholder="Ví dụ: SKU-MILK-02" />
-          </label>
-          <label>Danh mục
-            <input name="pCategory" [ngModel]="productForm().category" (ngModelChange)="updateProductField('category', $event)" placeholder="Ví dụ: Đồ uống, Trái cây..." />
-          </label>
-          <label>Đơn vị tính
-            <input name="pUnit" [ngModel]="productForm().unit" (ngModelChange)="updateProductField('unit', $event)" placeholder="cái, hộp, kg, chai..." />
-          </label>
-          <label>Số lượng tồn ban đầu
-            <input name="pQty" type="number" min="0" step="1" [ngModel]="productForm().quantity" (ngModelChange)="updateProductField('quantity', $event)" />
-          </label>
-          <label>Giá nhập (VNĐ)
-            <input name="pCost" type="number" min="0" step="100" [ngModel]="productForm().costPrice" (ngModelChange)="updateProductField('costPrice', $event)" />
-          </label>
-          <label>Giá bán (VNĐ)
-            <input name="pSell" type="number" min="0" step="100" [ngModel]="productForm().sellPrice" (ngModelChange)="updateProductField('sellPrice', $event)" />
-          </label>
-          <label>Ngưỡng cảnh báo tồn thấp
-            <input name="pMin" type="number" min="0" step="1" [ngModel]="productForm().minimum" (ngModelChange)="updateProductField('minimum', $event)" />
-          </label>
-          <div class="dialog-actions">
-            <button type="button" class="cancel-button" (click)="productModalOpen.set(false)">Hủy</button>
-            <button type="submit" class="save-receipt">Lưu</button>
-          </div>
-        </form>
-      </section>
+  <!-- 4 thẻ KPI tóm tắt -->
+  <div class="inv-kpi-grid">
+    <article class="bo-panel inv-kpi-card">
+      <div class="kpi-top">
+        <span>Đang theo dõi</span>
+        <app-icon name="box" [size]="18" />
+      </div>
+      <strong>{{ receivedCount() }}</strong>
+      <p>Mặt hàng trong kho</p>
+    </article>
+    <article class="bo-panel inv-kpi-card">
+      <div class="kpi-top">
+        <span>Còn hàng an toàn</span>
+        <app-icon name="check" [size]="18" />
+      </div>
+      <strong>{{ safeCount() }}</strong>
+      <p>Vượt mức tồn tối thiểu</p>
+    </article>
+    <article class="bo-panel inv-kpi-card">
+      <div class="kpi-top">
+        <span>Sắp hết hàng</span>
+        <app-icon name="alert" [size]="18" />
+      </div>
+      <strong class="kpi-warn">{{ lowCount() }}</strong>
+      <p>Cần nhập bổ sung</p>
+    </article>
+    <article class="bo-panel inv-kpi-card">
+      <div class="kpi-top">
+        <span>Hết hàng</span>
+        <app-icon name="close" [size]="18" />
+      </div>
+      <strong class="kpi-danger">{{ outCount() }}</strong>
+      <p>Tồn kho bằng 0</p>
+    </article>
+  </div>
+
+  <!-- Thanh tìm kiếm & lọc trạng thái -->
+  <div class="inv-filters">
+    <div class="inv-search-wrap">
+      <app-icon class="inv-search-icon" name="search" [size]="18" />
+      <input
+        type="text"
+        class="bo-field inv-search-input"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="onSearchChange($event)"
+        placeholder="Tìm theo tên sản phẩm, mã SKU hoặc danh mục..."
+        aria-label="Tìm sản phẩm trong kho"
+      />
     </div>
+    <select
+      class="bo-field inv-filter-select"
+      [ngModel]="statusFilter()"
+      (ngModelChange)="onFilterChange($event)"
+      aria-label="Lọc theo trạng thái tồn kho"
+    >
+      <option value="all">Tất cả trạng thái</option>
+      <option value="low">Sắp hết hàng</option>
+      <option value="out">Hết hàng</option>
+      <option value="safe">Còn hàng</option>
+    </select>
+  </div>
+
+  <!-- Bảng tồn kho theo style bản React (.bo-table) -->
+  @if (pagedItems().length > 0) {
+    <div class="bo-table-wrap">
+      <table class="bo-table inv-table">
+        <thead>
+          <tr>
+            <th>Sản phẩm</th>
+            <th>Mã vạch / SKU</th>
+            <th>Tồn kho</th>
+            <th>Tối thiểu</th>
+            <th>Trạng thái</th>
+            <th>Cập nhật</th>
+            <th class="num">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of pagedItems(); track item.id) {
+            <tr>
+              <td>
+                <div class="prod-cell">
+                  <div class="prod-thumb">
+                    <app-pack-illustration [name]="item.name" [category]="item.category" />
+                  </div>
+                  <div>
+                    <strong class="prod-name">{{ item.name }}</strong>
+                    <small>{{ item.category }}</small>
+                  </div>
+                </div>
+              </td>
+              <td>{{ item.sku }}</td>
+              <td class="qty-cell">{{ item.quantity }} {{ item.unit }}</td>
+              <td>{{ item.minimum }} {{ item.unit }}</td>
+              <td>
+                @if (item.quantity === 0) {
+                  <app-badge variant="danger">Hết hàng</app-badge>
+                } @else if (item.quantity <= item.minimum) {
+                  <app-badge variant="warning">Sắp hết</app-badge>
+                } @else {
+                  <app-badge variant="success">Còn hàng</app-badge>
+                }
+              </td>
+              <td class="date-cell">{{ item.updatedAt }}</td>
+              <td class="num">
+                <div class="row-actions">
+                  <button type="button" class="bo-btn-secondary btn-sm" (click)="openAdjust(item)">
+                    Điều chỉnh
+                  </button>
+                  <button
+                    type="button"
+                    class="bo-btn-secondary btn-sm"
+                    [class.btn-urgent]="item.quantity === 0"
+                    (click)="openReceipt(item, item.quantity === 0)"
+                  >
+                    {{ item.quantity === 0 ? 'Nhập gấp' : 'Nhập kho' }}
+                  </button>
+                  @if (item.isManual) {
+                    <button type="button" class="bo-btn-icon btn-sm-icon" (click)="openProductModal(item)" aria-label="Sửa sản phẩm">
+                      <app-icon name="settings" [size]="16" />
+                    </button>
+                    <button type="button" class="bo-btn-icon btn-sm-icon btn-del" (click)="deleteProduct(item.id)" aria-label="Xóa sản phẩm">
+                      <app-icon name="trash" [size]="16" />
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="inv-pager">
+      <app-pagination
+        [total]="filteredItems().length"
+        [page]="page()"
+        [pageSize]="pageSize"
+        (pageChange)="page.set($event)"
+      />
+    </div>
+  } @else {
+    <app-empty-state
+      icon="box"
+      title="Không tìm thấy mặt hàng phù hợp"
+      description="Thử từ khóa khác hoặc đặt lại bộ lọc trạng thái."
+    >
+      <button type="button" class="bo-btn-secondary" (click)="clearFilters()">Xóa bộ lọc</button>
+    </app-empty-state>
   }
 </div>
+
+<!-- Modal điều chỉnh tồn kho (theo kiểu bản React) -->
+<app-modal [open]="adjustOpen()" title="Điều chỉnh tồn kho" (closed)="adjustOpen.set(false)">
+  <form class="inv-form" (ngSubmit)="submitAdjust()">
+    @if (adjustError()) {
+      <p class="form-error">{{ adjustError() }}</p>
+    }
+    <label class="form-label">
+      Sản phẩm
+      <select
+        name="adjustProduct"
+        class="bo-field"
+        [ngModel]="adjustProductId()"
+        (ngModelChange)="onAdjustProductChange($event)"
+      >
+        @for (item of items(); track item.id) {
+          <option [value]="item.id">{{ item.name }} ({{ item.sku }})</option>
+        }
+      </select>
+    </label>
+    <label class="form-label">
+      Số lượng tồn thực tế ({{ unitFor(adjustProductId()) }})
+      <input
+        name="adjustQty"
+        type="number"
+        min="0"
+        step="1"
+        class="bo-field"
+        [ngModel]="adjustQuantity()"
+        (ngModelChange)="adjustQuantity.set($event)"
+        required
+      />
+    </label>
+    <label class="form-label">
+      Lý do điều chỉnh
+      <textarea
+        name="adjustReason"
+        rows="3"
+        class="bo-field"
+        [ngModel]="adjustReason()"
+        (ngModelChange)="adjustReason.set($event)"
+        placeholder="Kiểm kê định kỳ, hàng hư hỏng, nhập nhầm..."
+        required
+      ></textarea>
+    </label>
+    <div class="form-actions">
+      <button type="button" class="bo-btn-secondary" (click)="adjustOpen.set(false)">Hủy</button>
+      <button type="submit" class="bo-btn-primary">Lưu thay đổi</button>
+    </div>
+  </form>
+</app-modal>
+
+<!-- Modal tạo phiếu nhập hàng -->
+<app-modal
+  [open]="receiptOpen()"
+  [title]="urgentReceipt() ? 'Nhập kho khẩn cấp' : 'Tạo phiếu nhập hàng'"
+  (closed)="receiptOpen.set(false)"
+>
+  <form #receiptForm="ngForm" class="inv-form" (ngSubmit)="submitReceipt()">
+    <p class="form-hint">
+      {{ urgentReceipt() ? 'Bổ sung tồn kho ngay cho mặt hàng đang hết hàng.' : 'Chọn mặt hàng và khai báo số lượng nhập kho.' }}
+    </p>
+    <label class="form-label">
+      Sản phẩm
+      <select
+        name="productId"
+        class="bo-field"
+        [ngModel]="selectedProductId()"
+        (ngModelChange)="selectedProductId.set($event)"
+        required
+      >
+        <option value="" disabled>Chọn sản phẩm cần nhập</option>
+        @for (item of items(); track item.id) {
+          <option [value]="item.id">{{ item.name }} — {{ item.sku }}</option>
+        }
+      </select>
+    </label>
+    <label class="form-label">
+      Số lượng nhập ({{ unitFor(selectedProductId()) }})
+      <input
+        name="quantity"
+        type="number"
+        min="1"
+        step="1"
+        class="bo-field"
+        [ngModel]="quantityToReceive()"
+        (ngModelChange)="quantityToReceive.set($event)"
+        required
+      />
+    </label>
+    <label class="form-label">
+      Nhà cung cấp
+      <input
+        name="supplier"
+        class="bo-field"
+        [ngModel]="supplier()"
+        (ngModelChange)="supplier.set($event)"
+        placeholder="Nhập tên nhà cung cấp"
+      />
+    </label>
+    <label class="form-label">
+      Ghi chú
+      <textarea
+        name="note"
+        rows="3"
+        class="bo-field"
+        [ngModel]="receiptNote()"
+        (ngModelChange)="receiptNote.set($event)"
+        placeholder="Số chứng từ hoặc ghi chú thêm"
+      ></textarea>
+    </label>
+    <div class="form-actions">
+      <button type="button" class="bo-btn-secondary" (click)="receiptOpen.set(false)">Hủy</button>
+      <button type="submit" class="bo-btn-primary" [disabled]="receiptForm.invalid || !selectedProductId()">
+        {{ urgentReceipt() ? 'Xác nhận nhập khẩn cấp' : 'Lưu phiếu nhập' }}
+      </button>
+    </div>
+  </form>
+</app-modal>
+
+<!-- Modal thêm / sửa sản phẩm kho -->
+<app-modal
+  [open]="productModalOpen()"
+  [title]="editingProductId() ? 'Cập nhật sản phẩm kho' : 'Thêm sản phẩm mới'"
+  [maxWidth]="520"
+  (closed)="productModalOpen.set(false)"
+>
+  <form class="inv-form" (ngSubmit)="saveProduct()">
+    @if (productError()) {
+      <p class="form-error">{{ productError() }}</p>
+    }
+    <label class="form-label">
+      Tên sản phẩm *
+      <input
+        name="pName"
+        class="bo-field"
+        [ngModel]="productForm().name"
+        (ngModelChange)="updateProductField('name', $event)"
+        placeholder="Ví dụ: Sữa tươi Vinamilk 1L"
+        required
+      />
+    </label>
+    <div class="form-grid-2">
+      <label class="form-label">
+        Mã SKU (để trống tự sinh)
+        <input
+          name="pSku"
+          class="bo-field"
+          [ngModel]="productForm().sku"
+          (ngModelChange)="updateProductField('sku', $event)"
+          placeholder="SKU-MILK-02"
+        />
+      </label>
+      <label class="form-label">
+        Danh mục
+        <input
+          name="pCategory"
+          class="bo-field"
+          [ngModel]="productForm().category"
+          (ngModelChange)="updateProductField('category', $event)"
+          placeholder="Đồ uống, Trái cây..."
+        />
+      </label>
+    </div>
+    <div class="form-grid-2">
+      <label class="form-label">
+        Đơn vị tính
+        <input
+          name="pUnit"
+          class="bo-field"
+          [ngModel]="productForm().unit"
+          (ngModelChange)="updateProductField('unit', $event)"
+          placeholder="cái, hộp, kg..."
+        />
+      </label>
+      <label class="form-label">
+        Tồn kho ban đầu
+        <input
+          name="pQty"
+          type="number"
+          min="0"
+          step="1"
+          class="bo-field"
+          [ngModel]="productForm().quantity"
+          (ngModelChange)="updateProductField('quantity', $event)"
+        />
+      </label>
+    </div>
+    <div class="form-grid-2">
+      <label class="form-label">
+        Giá nhập (VNĐ)
+        <input
+          name="pCost"
+          type="number"
+          min="0"
+          step="100"
+          class="bo-field"
+          [ngModel]="productForm().costPrice"
+          (ngModelChange)="updateProductField('costPrice', $event)"
+        />
+      </label>
+      <label class="form-label">
+        Giá bán (VNĐ)
+        <input
+          name="pSell"
+          type="number"
+          min="0"
+          step="100"
+          class="bo-field"
+          [ngModel]="productForm().sellPrice"
+          (ngModelChange)="updateProductField('sellPrice', $event)"
+        />
+      </label>
+    </div>
+    <label class="form-label">
+      Ngưỡng cảnh báo tồn thấp
+      <input
+        name="pMin"
+        type="number"
+        min="0"
+        step="1"
+        class="bo-field"
+        [ngModel]="productForm().minimum"
+        (ngModelChange)="updateProductField('minimum', $event)"
+      />
+    </label>
+    <div class="form-actions">
+      <button type="button" class="bo-btn-secondary" (click)="productModalOpen.set(false)">Hủy</button>
+      <button type="submit" class="bo-btn-primary">Lưu sản phẩm</button>
+    </div>
+  </form>
+</app-modal>

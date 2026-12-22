@@ -4,23 +4,70 @@ import { FormsModule } from '@angular/forms';
 import { CartService } from '../../../core/services/cart.service';
 import { DEMO_CATALOG_PRODUCTS, DemoCatalogProduct, TOP_SELLING_PRODUCTS } from '../../../core/data/demo-catalog.data';
 import { environment } from '../../../../environments/environment';
+import { AppIconComponent } from '../../../shared/components/app-icon/app-icon.component';
+import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
+import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { BadgeComponent } from '../../../shared/components/badge/badge.component';
+import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
+import { ToastService } from '../../../core/services/toast.service';
+import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../core/services/backoffice-data.service';
+import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
+import { PromotionApiService } from '../../../core/services/promotion-api.service';
+import { OrderApiDto, OrderApiService, OrderPaymentMethod } from '../../../core/services/order-api.service';
+import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
+import { forkJoin } from 'rxjs';
 
 interface DemoMember {
+  id?: number;
   phone: string;
   name: string;
   tier: string;
   discountRate: number;
 }
 
+interface PosReceipt {
+  id: string;
+  createdAt: string;
+  customer: string;
+  paymentLabel: string;
+  subtotal: number;
+  discount: number;
+  total: number;
+  cashGiven: number | null;
+  change: number;
+  items: Array<{ id: string; name: string; quantity: number; price: number }>;
+}
+
+type PaymentMethod = 'cash' | 'transfer' | 'card';
+type PosModal = '' | 'customer' | 'clear' | 'scan' | 'checkout' | 'receipt' | 'recent';
+
 const DEMO_MEMBERS: DemoMember[] = [
   { phone: '0912345678', name: 'Phan Nguyễn Gia Huy', tier: 'Hạng Vàng (-5%)', discountRate: 0.05 },
   { phone: '0901000004', name: 'Khách hàng Demo', tier: 'Hạng Bạc (-2%)', discountRate: 0.02 },
 ];
 
+const CATEGORY_ICON_MAP: Record<string, string> = {
+  'Tất cả': 'grid',
+  'Đồ uống': 'store',
+  'Đồ ăn liền': 'box',
+  'Gia vị': 'leaf',
+  'Bánh tươi': 'tag',
+  'Trái cây': 'leaf',
+};
+
 @Component({
   selector: 'app-pos-checkout',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    AppIconComponent,
+    PackIllustrationComponent,
+    ModalComponent,
+    BadgeComponent,
+    EmptyStateComponent,
+  ],
   templateUrl: './pos-checkout.component.html',
   styleUrls: ['./pos-checkout.component.scss'],
 })
@@ -29,52 +76,188 @@ export class PosCheckoutComponent implements AfterViewInit {
   @ViewChild('customerPhoneInput') customerPhoneInput?: ElementRef<HTMLInputElement>;
 
   readonly isDemoMode = environment.demoMode;
+  readonly isLoadingCatalog = signal(false);
+  readonly catalogError = signal('');
+  readonly catalog = signal<DemoCatalogProduct[]>(this.isDemoMode ? DEMO_CATALOG_PRODUCTS : []);
   readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
-  readonly barcodeQuery = signal('');
-  customerPhone = '';
-
-  readonly searchResults = computed(() => {
-    const raw = this.barcodeQuery().trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (!raw) return [];
-    return DEMO_CATALOG_PRODUCTS.filter((p) => {
-      const name = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      return (
-        p.barcode.includes(raw) ||
-        p.sku.toLowerCase().includes(raw) ||
-        name.includes(raw)
-      );
-    }).slice(0, 5);
+  readonly categories = computed(() => [
+    'Tất cả',
+    ...Array.from(new Set(this.catalog().map((p) => p.category))),
+  ]);
+  readonly apiMembers = signal<DemoMember[]>([]);
+  readonly demoMembers = computed<DemoMember[]>(() => {
+    if (!this.isDemoMode) return this.apiMembers();
+    return this.store.customers().filter((c: BackCustomer) => c.active).map((c: BackCustomer) => ({
+      phone: c.phone,
+      name: c.name,
+      tier: c.tier,
+      discountRate: c.discountRate,
+    }));
   });
+
+  readonly barcodeQuery = signal('');
+  readonly selectedCategory = signal('Tất cả');
+  readonly sortBy = signal<'default' | 'price' | 'name'>('default');
+  readonly tableView = signal(false);
+
+  customerPhone = '';
+  promoCode = '';
+  scanInput = '';
 
   readonly matchedCustomer = signal<DemoMember | null>(null);
   readonly customerLookupMsg = signal('');
   readonly promoEnabled = signal(false);
-  readonly paymentMethod = signal<'cash' | 'transfer'>('cash');
+  readonly appliedPromotion = signal<BackPromotion | null>(null);
+  readonly apiPromoDiscount = signal<number | null>(null);
+  readonly appliedPromoCode = signal('');
+  readonly paymentMethod = signal<PaymentMethod>('cash');
+  readonly cashGiven = signal<number | null>(null);
+  readonly busy = signal(false);
+  readonly activeModal = signal<PosModal>('');
+  readonly sessionReceipts = signal<PosReceipt[]>([]);
+  readonly currentReceipt = signal<PosReceipt | null>(null);
   readonly posNotice = signal<{ type: 'success' | 'info' | 'warning'; text: string } | null>(null);
+  readonly todayLabel = new Date().toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  readonly filteredProducts = computed(() => {
+    const raw = this.normalizeText(this.barcodeQuery());
+    const cat = this.selectedCategory();
+    const list = this.catalog().filter((p) => {
+      if (cat !== 'Tất cả' && p.category !== cat) return false;
+      if (!raw) return true;
+      return (
+        p.barcode.includes(raw) ||
+        this.normalizeText(p.sku).includes(raw) ||
+        this.normalizeText(p.name).includes(raw)
+      );
+    });
+    const sort = this.sortBy();
+    if (sort === 'price') return [...list].sort((a, b) => a.price - b.price);
+    if (sort === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    return list;
+  });
 
   readonly discountAmount = computed(() => {
     const subtotal = this.cart.posSubtotal();
     if (subtotal <= 0) return 0;
-    const memberRate = this.matchedCustomer()?.discountRate ?? 0;
-    const promoRate = this.promoEnabled() ? 0.05 : 0;
-    return Math.round(subtotal * (memberRate + promoRate));
+    const memberDiscount = Math.round(subtotal * (this.matchedCustomer()?.discountRate ?? 0));
+    const promo = this.appliedPromotion();
+    const apiDiscount = this.apiPromoDiscount();
+    let promoDiscount = 0;
+    if (!this.isDemoMode && apiDiscount !== null) {
+      promoDiscount = apiDiscount;
+    } else if (promo && subtotal >= promo.minimum) {
+      promoDiscount = promo.type === 'percent' ? Math.round((subtotal * promo.value) / 100) : promo.value;
+    } else if (this.promoEnabled()) {
+      promoDiscount = Math.round(subtotal * 0.05);
+    }
+    return Math.min(subtotal, memberDiscount + promoDiscount);
   });
 
   readonly grandTotal = computed(() => Math.max(0, this.cart.posSubtotal() - this.discountAmount()));
+  readonly changeAmount = computed(() => Math.max(0, (this.cashGiven() ?? 0) - this.grandTotal()));
 
   private noticeTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(readonly cart: CartService) {}
+  constructor(
+    readonly cart: CartService,
+    private readonly toast: ToastService,
+    private readonly store: BackofficeDataService,
+    private readonly productApi: ProductApiService,
+    private readonly customerApi: CustomerApiService,
+    private readonly promotionApi: PromotionApiService,
+    private readonly orderApi: OrderApiService,
+    private readonly catalogFacade: CatalogFacadeService,
+  ) {
+    if (!this.isDemoMode) {
+      this.loadCatalogFromApi();
+      this.loadMembersFromApi();
+    }
+  }
+
+  private loadMembersFromApi(): void {
+    this.customerApi.getCustomers({ page: 1, pageSize: 100, isActive: true }).subscribe({
+      next: (res) => {
+        const list = (res.data ?? [])
+          .filter((c: CustomerApiDto) => c.isActive)
+          .map((c: CustomerApiDto) => this.mapApiMember(c));
+        this.apiMembers.set(list);
+      },
+      error: (err) => {
+        const msg = err?.status === 401
+          ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+          : err?.status === 403
+            ? 'Bạn không có quyền tải danh sách khách hàng.'
+            : 'Không thể tải danh sách khách hàng thành viên.';
+        this.toast.show(msg, 'danger');
+      },
+    });
+  }
+
+  private mapApiMember(c: CustomerApiDto): DemoMember {
+    const tierMeta = mapCustomerTierMeta(c.tier);
+    return {
+      id: c.id,
+      phone: c.phoneNumber ?? '',
+      name: c.fullName,
+      tier: tierMeta.label,
+      discountRate: tierMeta.discountRate,
+    };
+  }
+
+  private loadCatalogFromApi(): void {
+    this.isLoadingCatalog.set(true);
+    this.catalogError.set('');
+    forkJoin({
+      products: this.productApi.getProducts(1, 200),
+      categories: this.productApi.getCategories(),
+    }).subscribe({
+      next: ({ products }) => {
+        const mapped = (products.data ?? [])
+          .filter((p: ProductApiDto) => !p.status || p.status.toLowerCase() === 'active')
+          .map((p: ProductApiDto) => this.mapApiProduct(p));
+        this.catalog.set(mapped);
+        this.isLoadingCatalog.set(false);
+      },
+      error: (err) => {
+        this.isLoadingCatalog.set(false);
+        const msg = err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.';
+        this.catalogError.set(msg);
+        this.toast.show(msg, 'danger');
+      },
+    });
+  }
+
+  private mapApiProduct(p: ProductApiDto): DemoCatalogProduct {
+    return {
+      id: String(p.id),
+      sku: p.sku || `SP-${p.id}`,
+      barcode: p.barcode || '',
+      name: p.name,
+      category: p.categoryName || 'Khác',
+      price: p.sellingPrice,
+      unit: p.unit || 'Cái',
+      mark: p.name.slice(0, 6).toUpperCase(),
+      tone: 'mint',
+      imageUrl: p.imageUrl || undefined,
+      description: p.description || '',
+      soldToday: 0,
+      sold7d: 0,
+      sold30d: 0,
+    };
+  }
 
   ngAfterViewInit(): void {
     setTimeout(() => this.focusBarcode(), 50);
   }
 
-  // Lắng nghe phím tắt POS; Angular tự động gỡ HostListener khi component bị hủy
   @HostListener('window:keydown', ['$event'])
   onWindowKeydown(event: KeyboardEvent): void {
-    // Tạm ngưng phím tắt khi đang mở hộp thoại (chatbot, modal...)
-    if (document.querySelector('[role="dialog"]')) return;
+    if (this.activeModal() || document.querySelector('[role="dialog"]')) return;
 
     switch (event.key) {
       case 'F2':
@@ -83,7 +266,7 @@ export class PosCheckoutComponent implements AfterViewInit {
         break;
       case 'F4':
         event.preventDefault();
-        this.focusCustomerPhone();
+        this.openCustomerModal();
         break;
       case 'F8':
         event.preventDefault();
@@ -96,6 +279,25 @@ export class PosCheckoutComponent implements AfterViewInit {
     }
   }
 
+  categoryIcon(cat: string): string {
+    return CATEGORY_ICON_MAP[cat] ?? 'box';
+  }
+
+  paymentLabel(method: PaymentMethod = this.paymentMethod()): string {
+    switch (method) {
+      case 'cash':
+        return 'Tiền mặt';
+      case 'transfer':
+        return 'Chuyển khoản';
+      case 'card':
+        return 'Thẻ';
+    }
+  }
+
+  money(n: number): string {
+    return `${new Intl.NumberFormat('vi-VN').format(n)} ₫`;
+  }
+
   focusBarcode(): void {
     this.barcodeInput?.nativeElement.focus();
     this.barcodeInput?.nativeElement.select();
@@ -106,9 +308,87 @@ export class PosCheckoutComponent implements AfterViewInit {
     this.customerPhoneInput?.nativeElement.select();
   }
 
+  openModal(name: PosModal): void {
+    this.activeModal.set(name);
+  }
+
+  closeModal(): void {
+    this.activeModal.set('');
+  }
+
+  openCustomerModal(): void {
+    this.customerLookupMsg.set('');
+    this.activeModal.set('customer');
+    setTimeout(() => this.focusCustomerPhone(), 50);
+  }
+
   togglePromo(): void {
     this.promoEnabled.update((v) => !v);
-    this.showNotice('info', this.promoEnabled() ? 'Đã bật ưu đãi khuyến mãi 5%.' : 'Đã tắt ưu đãi khuyến mãi.');
+    this.showNotice(
+      'info',
+      this.promoEnabled() ? 'Đã bật ưu đãi khuyến mãi 5%.' : 'Đã tắt ưu đãi khuyến mãi.',
+    );
+  }
+
+  applyPromoInput(): void {
+    const code = this.promoCode.trim().toUpperCase();
+    if (!code) {
+      this.appliedPromotion.set(null);
+      this.apiPromoDiscount.set(null);
+      this.appliedPromoCode.set('');
+      this.togglePromo();
+      return;
+    }
+
+    if (!this.isDemoMode) {
+      // POS chỉ gọi /api/promotions/calculate để kiểm tra & tính giảm giá.
+      // KHÔNG gọi /record-usage riêng vì POST /api/orders (Bước 4) tự ghi nhận lượt dùng mã.
+      const subtotal = this.cart.posSubtotal();
+      const customerId = this.matchedCustomer()?.id;
+      this.promotionApi
+        .calculate({
+          promoCode: code,
+          orderTotal: subtotal,
+          customerId: customerId != null ? String(customerId) : undefined,
+        })
+        .subscribe({
+          next: (res) => {
+            const data = res.data;
+            if (!res.success || !data || !data.isValid) {
+              this.apiPromoDiscount.set(null);
+              this.appliedPromoCode.set('');
+              this.showNotice('warning', data?.message || res.message || `Mã khuyến mãi "${code}" không hợp lệ.`);
+              return;
+            }
+            this.apiPromoDiscount.set(data.discountAmount);
+            this.appliedPromoCode.set(data.promoCode);
+            this.promoEnabled.set(true);
+            this.showNotice('success', data.message || `Đã áp dụng mã ${data.promoCode}.`);
+          },
+          error: (err) => {
+            this.apiPromoDiscount.set(null);
+            this.appliedPromoCode.set('');
+            const msg = err?.status === 401
+              ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+              : err?.error?.message || `Mã khuyến mãi "${code}" không hợp lệ hoặc không thể kiểm tra.`;
+            this.showNotice('warning', msg);
+          },
+        });
+      return;
+    }
+
+    const found = this.store.findPromotionByCode(code);
+    if (!found) {
+      this.showNotice('warning', `Mã khuyến mãi "${code}" không hợp lệ hoặc đang tạm dừng.`);
+      return;
+    }
+    if (this.cart.posSubtotal() < found.minimum) {
+      this.showNotice('warning', `Đơn tối thiểu ${this.money(found.minimum)} để áp dụng mã ${found.code}.`);
+      return;
+    }
+    this.appliedPromotion.set(found);
+    this.promoEnabled.set(true);
+    this.showNotice('success', `Đã áp dụng mã ${found.code} (${found.type === 'percent' ? found.value + '%' : this.money(found.value)}).`);
   }
 
   lookupCustomer(): void {
@@ -118,32 +398,90 @@ export class PosCheckoutComponent implements AfterViewInit {
       this.customerLookupMsg.set('Vui lòng nhập số điện thoại.');
       return;
     }
+
     if (!this.isDemoMode) {
-      this.matchedCustomer.set(null);
-      this.customerLookupMsg.set('Chức năng tra cứu thành viên cần kết nối API khách hàng.');
+      this.customerLookupMsg.set('Đang tìm kiếm thành viên...');
+      this.customerApi.getByPhone(normalized).subscribe({
+        next: (res) => {
+          const dto = res.data;
+          if (!dto || !dto.isActive) {
+            this.matchedCustomer.set(null);
+            this.customerLookupMsg.set('Chưa tìm thấy thành viên đang hoạt động với SĐT này.');
+            return;
+          }
+          const found = this.mapApiMember(dto);
+          this.matchedCustomer.set(found);
+          this.customerLookupMsg.set('');
+          this.toast.show(`Đã chọn thành viên: ${found.name}`, 'success');
+          if (this.activeModal() === 'customer') this.closeModal();
+        },
+        error: (err) => {
+          this.matchedCustomer.set(null);
+          if (err?.status === 404) {
+            this.customerLookupMsg.set('Chưa tìm thấy thành viên với SĐT này.');
+            return;
+          }
+          const msg = err?.status === 401
+            ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+            : err?.status === 403
+              ? 'Bạn không có quyền tra cứu khách hàng.'
+              : 'Không thể tra cứu khách hàng lúc này.';
+          this.customerLookupMsg.set(msg);
+          this.toast.show(msg, 'danger');
+        },
+      });
       return;
     }
-    const found = DEMO_MEMBERS.find((m) => m.phone === normalized) ?? null;
+
+    const found = this.demoMembers().find((m) => m.phone === normalized) ?? null;
     this.matchedCustomer.set(found);
-    this.customerLookupMsg.set(found ? '' : 'Chưa tìm thấy thành viên với SĐT này.');
+    if (found) {
+      this.customerLookupMsg.set('');
+      this.toast.show(`Đã chọn thành viên: ${found.name}`, 'success');
+      if (this.activeModal() === 'customer') this.closeModal();
+    } else {
+      this.customerLookupMsg.set('Chưa tìm thấy thành viên với SĐT này.');
+    }
+  }
+
+  selectMember(member: DemoMember): void {
+    this.customerPhone = member.phone;
+    this.matchedCustomer.set(member);
+    this.customerLookupMsg.set('');
+    this.closeModal();
+    this.toast.show(`Đã chọn thành viên: ${member.name}`, 'success');
+  }
+
+  clearFilters(): void {
+    this.barcodeQuery.set('');
+    this.selectedCategory.set('Tất cả');
+    this.sortBy.set('default');
   }
 
   addProductToPos(product: DemoCatalogProduct): void {
     this.cart.addToPos(product);
-    this.barcodeQuery.set('');
     this.showNotice('info', `Đã thêm "${product.name}" vào đơn.`);
-    this.focusBarcode();
   }
 
   addFirstMatch(): void {
-    const matches = this.searchResults();
+    const matches = this.filteredProducts();
     if (matches.length > 0) {
       this.addProductToPos(matches[0]);
+      this.barcodeQuery.set('');
       return;
     }
     if (this.barcodeQuery().trim()) {
       this.showNotice('warning', `Không tìm thấy sản phẩm khớp "${this.barcodeQuery().trim()}".`);
     }
+  }
+
+  submitScanModal(): void {
+    const q = this.scanInput.trim();
+    if (!q) return;
+    this.barcodeQuery.set(q);
+    this.addFirstMatch();
+    this.scanInput = '';
+    this.closeModal();
   }
 
   setQuantity(id: string, quantity: number): void {
@@ -154,23 +492,191 @@ export class PosCheckoutComponent implements AfterViewInit {
     this.cart.removeFromPos(id);
   }
 
-  checkout(): void {
-    if (this.cart.posItems().length === 0) {
-      this.showNotice('warning', 'Đơn hàng chưa có sản phẩm để thanh toán.');
-      return;
-    }
-    const total = this.grandTotal().toLocaleString('vi-VN');
-    const method = this.paymentMethod() === 'cash' ? 'Tiền mặt' : 'Chuyển khoản';
+  confirmClearCart(): void {
     this.cart.clearPos();
     this.matchedCustomer.set(null);
     this.customerPhone = '';
+    this.promoCode = '';
     this.promoEnabled.set(false);
-    this.showNotice('success', `Đã thanh toán ${total}₫ (${method}). Sẵn sàng cho đơn tiếp theo.`);
-    this.focusBarcode();
+    this.appliedPromotion.set(null);
+    this.cashGiven.set(null);
+    this.closeModal();
+    this.showNotice('info', 'Đã xóa toàn bộ đơn hàng hiện tại.');
+  }
+
+  checkout(): void {
+    if (this.busy()) return;
+    if (this.cart.posItems().length === 0) {
+      this.showNotice('warning', 'Vui lòng thêm sản phẩm vào giỏ hàng.');
+      return;
+    }
+    if (this.paymentMethod() === 'cash' && this.cashGiven() !== null && (this.cashGiven() ?? 0) < this.grandTotal()) {
+      this.showNotice('warning', 'Số tiền khách đưa chưa đủ tổng thanh toán.');
+      return;
+    }
+    this.activeModal.set('checkout');
+  }
+
+  completeCheckout(): void {
+    if (this.busy() || this.cart.posItems().length === 0) return;
+    this.busy.set(true);
+
+    const method = this.paymentMethod();
+
+    if (!this.isDemoMode) {
+      const items = this.cart.posItems().map((i) => ({
+        productId: Number(i.id),
+        quantity: i.quantity,
+      }));
+      if (items.some((it) => !Number.isInteger(it.productId) || it.productId <= 0)) {
+        this.busy.set(false);
+        this.showNotice('warning', 'Có sản phẩm chưa có mã ID hợp lệ từ backend. Vui lòng tải lại trang.');
+        return;
+      }
+
+      const apiMethod: OrderPaymentMethod =
+        method === 'transfer' ? 'Banking' : method === 'card' ? 'Card' : 'Cash';
+      const activeCust = this.matchedCustomer();
+      const promoCodeToSend = this.appliedPromoCode().trim() || undefined;
+
+      // POST /api/orders đã TỰ trừ kho, tính & ghi nhận mã khuyến mãi, đổi/cộng điểm.
+      // KHÔNG gọi thêm record-usage, points/add hoặc adjust tồn kho để tránh tính hai lần.
+      this.orderApi
+        .createOrder({
+          customerId: activeCust?.id ?? null,
+          customerName: activeCust?.name ?? 'Khách lẻ',
+          customerPhone: activeCust?.phone || null,
+          promotionCode: promoCodeToSend,
+          paymentMethod: apiMethod,
+          notes: '',
+          items,
+        })
+        .subscribe({
+          next: (res) => {
+            const dto = res.data;
+            if (!res.success || !dto) {
+              this.busy.set(false);
+              this.showNotice('warning', res.message || 'Không thể tạo đơn hàng.');
+              return;
+            }
+            const receipt = this.mapOrderDtoToReceipt(dto, method);
+            this.sessionReceipts.update((list) => [receipt, ...list]);
+            this.currentReceipt.set(receipt);
+            this.cart.clearPos();
+            this.matchedCustomer.set(null);
+            this.customerPhone = '';
+            this.promoCode = '';
+            this.promoEnabled.set(false);
+            this.appliedPromotion.set(null);
+            this.apiPromoDiscount.set(null);
+            this.appliedPromoCode.set('');
+            this.cashGiven.set(null);
+            this.busy.set(false);
+            this.activeModal.set('receipt');
+            this.catalogFacade.invalidate();
+            this.loadCatalogFromApi();
+            this.showNotice('success', `Đã thanh toán đơn ${dto.orderNumber} (${this.money(dto.totalAmount)}).`);
+          },
+          error: (err) => {
+            this.busy.set(false);
+            const msg =
+              err?.status === 401
+                ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+                : err?.error?.errors?.[0] || err?.error?.message || 'Thanh toán thất bại. Giỏ hàng vẫn được giữ nguyên.';
+            this.toast.show(msg, 'danger', 5000);
+          },
+        });
+      return;
+    }
+
+    const receipt: PosReceipt = {
+      id: this.store.nextOrderCode(),
+      createdAt: new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+      customer: this.matchedCustomer()?.name ?? 'Khách lẻ',
+      paymentLabel: this.paymentLabel(method),
+      subtotal: this.cart.posSubtotal(),
+      discount: this.discountAmount(),
+      total: this.grandTotal(),
+      cashGiven: method === 'cash' ? (this.cashGiven() ?? this.grandTotal()) : null,
+      change: method === 'cash' ? this.changeAmount() : 0,
+      items: this.cart.posItems().map((i) => ({
+        id: i.id,
+        name: i.name,
+        quantity: i.quantity,
+        price: i.price,
+      })),
+    };
+
+    setTimeout(() => {
+      this.store.addOrder({ ...receipt, status: 'Hoàn thành' });
+      const activeCust = this.matchedCustomer();
+      if (this.isDemoMode && activeCust) {
+        const record = this.store.findCustomerByPhone(activeCust.phone);
+        if (record) {
+          this.store.updateCustomer(record.id, {
+            points: record.points + Math.floor(receipt.total / 10000),
+            totalSpent: record.totalSpent + receipt.total,
+          });
+        }
+      }
+      this.sessionReceipts.update((list) => [receipt, ...list]);
+      this.currentReceipt.set(receipt);
+      this.cart.clearPos();
+      this.matchedCustomer.set(null);
+      this.customerPhone = '';
+      this.promoCode = '';
+      this.promoEnabled.set(false);
+      this.appliedPromotion.set(null);
+      this.apiPromoDiscount.set(null);
+      this.appliedPromoCode.set('');
+      this.cashGiven.set(null);
+      this.busy.set(false);
+      this.activeModal.set('receipt');
+      this.showNotice('success', `Đã thanh toán ${this.money(receipt.total)} (${receipt.paymentLabel}).`);
+    }, 250);
+  }
+
+  private mapOrderDtoToReceipt(dto: OrderApiDto, method: PaymentMethod): PosReceipt {
+    const given = method === 'cash' ? (this.cashGiven() ?? dto.totalAmount) : null;
+    return {
+      id: dto.orderNumber || dto.id,
+      createdAt: new Date(dto.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+      customer: dto.customerName || 'Khách lẻ',
+      paymentLabel: this.paymentLabel(method),
+      subtotal: dto.subTotal,
+      discount: dto.discountAmount,
+      total: dto.totalAmount,
+      cashGiven: given,
+      change: method === 'cash' ? Math.max(0, (given ?? 0) - dto.totalAmount) : 0,
+      items: (dto.details ?? []).map((d) => ({
+        id: String(d.productId),
+        name: d.productName,
+        quantity: d.quantity,
+        price: d.unitPrice,
+      })),
+    };
+  }
+
+  openReceipt(receipt: PosReceipt): void {
+    this.currentReceipt.set(receipt);
+    this.activeModal.set('receipt');
+  }
+
+  printReceipt(): void {
+    window.print();
+  }
+
+  private normalizeText(value: string): string {
+    return value
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
   }
 
   private showNotice(type: 'success' | 'info' | 'warning', text: string): void {
     this.posNotice.set({ type, text });
+    this.toast.show(text, type === 'warning' ? 'warning' : type === 'success' ? 'success' : 'info', 3000);
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
     this.noticeTimer = setTimeout(() => this.posNotice.set(null), 3500);
   }

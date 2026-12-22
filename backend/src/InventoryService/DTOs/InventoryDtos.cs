@@ -67,6 +67,21 @@ public class CreateImportReceiptDto
     public List<CreateImportReceiptDetailDto> Items { get; set; } = new();
 }
 
+public class UpdateStockRequestDto
+{
+    [Range(0, int.MaxValue)]
+    public int MinStockLevel { get; set; }
+}
+
+public class AdjustStockRequestDto
+{
+    [Range(1, int.MaxValue)]
+    public int Quantity { get; set; }
+    [Required]
+    public string Reason { get; set; } = string.Empty;
+    public string PerformedBy { get; set; } = "Stockkeeper";
+}
+
 public class ImportReceiptDto
 {
     public int Id { get; set; }

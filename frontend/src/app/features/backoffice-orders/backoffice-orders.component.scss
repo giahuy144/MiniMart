@@ -1,0 +1,24 @@
+.bo-page { width: 100%; }
+.bo-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.bo-page-title { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.7px; line-height: 1.5; color: var(--text-primary); }
+.bo-page-sub { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); }
+.bo-note-bar { margin-bottom: 16px; padding: 12px 14px; border-radius: 8px; background: var(--color-primary-soft); color: var(--color-primary); font-size: 13px; }
+.bo-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.bo-search-wrap { position: relative; flex: 1; min-width: 220px; max-width: 440px; }
+.bo-search-icon { position: absolute; left: 14px; top: 13px; color: var(--text-muted); pointer-events: none; }
+.bo-search-input { width: 100%; padding-left: 44px !important; }
+.bo-filter-select { min-width: 170px; }
+.code-cell { font-weight: 600; color: var(--color-primary); }
+.total-cell { font-weight: 600; }
+.btn-sm { min-height: 36px; padding: 0 12px; font-size: 12px; }
+.bo-pager { margin-top: 16px; }
+.receipt-head { text-align: center; }
+.receipt-logo { color: var(--color-primary); }
+.receipt-head h3 { margin: 8px 0 0; font-size: 22px; font-weight: 700; }
+.receipt-head p { margin: 6px 0 0; font-size: 12px; color: var(--text-secondary); }
+.receipt-meta { margin: 16px 0 0; font-size: 13px; }
+.receipt-items { margin: 16px 0; padding: 12px 0; border-top: 1px dashed var(--border-strong); border-bottom: 1px dashed var(--border-strong); }
+.receipt-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13px; }
+.receipt-sub { color: var(--text-secondary); }
+.receipt-total { display: flex; justify-content: space-between; font-size: 18px; font-weight: 700; margin-top: 8px; }
+.receipt-thanks { margin: 20px 0 0; text-align: center; font-size: 12px; color: var(--text-secondary); }

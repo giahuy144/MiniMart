@@ -9,14 +9,6 @@ export interface StoreProduct {
   tone: string;
   imageUrl?: string;
   description?: string;
-
-  // Các trường lấy từ ProductService backend
-  barcode?: string;
-  sku?: string;
-  costPrice?: number;
-  categoryId?: number;
-  supplierId?: number | null;
-  status?: string;
 }
 export interface CartItem extends StoreProduct {
   quantity: number;
@@ -51,6 +43,7 @@ export class CartService {
   remove(id: string): void {
     this.save(this.stored().filter((i) => i.id !== id));
   }
+  clear(): void { this.save([]); }
   addToPos(product: StoreProduct): void {
     const old = this.posStored().find((item) => item.id === product.id);
     this.savePos(old
@@ -63,6 +56,58 @@ export class CartService {
   }
   removeFromPos(id: string): void { this.savePos(this.posStored().filter((item) => item.id !== id)); }
   clearPos(): void { this.savePos([]); }
+
+  /**
+   * Đối chiếu giỏ hàng đã lưu trong localStorage với dữ liệu thật từ API:
+   * - Bỏ sản phẩm không còn tồn tại / hết hàng.
+   * - Cập nhật tên, đơn giá, ảnh mới nhất.
+   * - Giới hạn số lượng theo tồn kho.
+   * Trả về thông báo tiếng Việt nếu có thay đổi, ngược lại trả `null`.
+   */
+  reconcileWithCatalog(
+    catalog: Array<{ id: number; name: string; category?: string; price: number; unit: string; imageUrl?: string; quantity: number | null }>,
+    target: 'customer' | 'pos' = 'customer',
+  ): string | null {
+    const current = target === 'pos' ? this.posStored() : this.stored();
+    if (current.length === 0 || catalog.length === 0) return null;
+
+    const byId = new Map(catalog.map((c) => [String(c.id), c]));
+    let adjusted = false;
+    const next: CartItem[] = [];
+
+    for (const item of current) {
+      const live = byId.get(item.id);
+      if (!live || (live.quantity !== null && live.quantity <= 0)) {
+        adjusted = true;
+        continue;
+      }
+      const maxQty = live.quantity !== null ? live.quantity : item.quantity;
+      const qty = Math.min(item.quantity, maxQty);
+      const nextCategory = live.category?.trim() || item.category;
+      if (
+        qty !== item.quantity ||
+        live.price !== item.price ||
+        live.name !== item.name ||
+        nextCategory !== item.category
+      ) {
+        adjusted = true;
+      }
+      next.push({
+        ...item,
+        name: live.name,
+        category: nextCategory,
+        price: live.price,
+        unit: live.unit,
+        imageUrl: live.imageUrl || item.imageUrl,
+        quantity: qty,
+      });
+    }
+
+    if (!adjusted) return null;
+    if (target === 'pos') this.savePos(next);
+    else this.save(next);
+    return 'Giỏ hàng đã được cập nhật theo giá và tồn kho mới nhất.';
+  }
   private save(items: CartItem[]): void {
     this.stored.set(items);
     localStorage.setItem(KEY, JSON.stringify(items));

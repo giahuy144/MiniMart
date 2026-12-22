@@ -1,3 +1,4 @@
+/* ===== Giao diện Topbar cũ cho Customer & Guest (GIỮ NGUYÊN) ===== */
 .app-navbar {
   position: sticky;
   top: 0;
@@ -37,14 +38,14 @@
   font-size: 16px;
 }
 
-nav {
+.app-navbar nav {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
 }
 
-nav a {
+.app-navbar nav a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -58,18 +59,18 @@ nav a {
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-nav a:hover {
+.app-navbar nav a:hover {
   background: var(--bg-subtle);
   color: var(--text-primary);
 }
 
-nav a.active {
+.app-navbar nav a.active {
   background: var(--color-primary-soft);
   color: var(--color-primary);
   font-weight: 600;
 }
 
-nav a b {
+.app-navbar nav a b {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -98,51 +99,12 @@ nav a b {
   border-radius: var(--radius-sm);
 }
 
-.account a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  transition: background-color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.account a:hover {
-  background: var(--bg-subtle);
-}
-
-.account a:last-child {
-  background: var(--color-primary);
-  color: #ffffff;
-  border-color: var(--color-primary);
-}
-
-.account a:last-child:hover {
-  background: var(--color-primary-dark);
-}
-
-.account button {
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
-  border: none;
-  background: var(--color-primary);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color var(--transition-fast);
-}
-
-.account button:hover {
-  background: var(--color-primary-dark);
-}
+.account a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: var(--radius-md); text-decoration: none; font-size: 14px; font-weight: 600; color: var(--text-primary); border: 1px solid var(--border-strong); background: var(--bg-surface); transition: background-color var(--transition-fast), border-color var(--transition-fast); }
+.account a:hover { background: var(--bg-subtle); }
+.account a:last-child { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+.account a:last-child:hover { background: var(--color-primary-dark); }
+.account button { min-height: 40px; padding: 0 14px; border-radius: var(--radius-md); border: none; background: var(--color-primary); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color var(--transition-fast); }
+.account button:hover { background: var(--color-primary-dark); }
 
 .account-role-mobile {
   display: none;
@@ -166,14 +128,14 @@ nav a b {
     display: inline-flex;
     align-items: center;
   }
-  nav {
+  .app-navbar nav {
     order: 3;
     width: 100%;
     overflow-x: auto;
     flex-wrap: nowrap;
     padding-bottom: 2px;
   }
-  nav a {
+  .app-navbar nav a {
     white-space: nowrap;
     flex-shrink: 0;
   }
