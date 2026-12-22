@@ -6,7 +6,7 @@
   - `backend/src/ProductService/Controllers/ProductsController.cs` giữ bản dùng `ProductDbContext` (có thêm endpoint `GET /api/products/by-ids` đang được `ReportService` và `ReportService.Tests` gọi trực tiếp — bản `dev` không có endpoint này).
   - `backend/src/ProductService/Controllers/CategoriesController.cs` giữ bản nhánh (`ProductDbContext`).
   - `backend/src/ProductService/Controllers/SuppliersController.cs` (nhóm B) được trả về bản merge-base (`ProductDbContext`) để khớp với `Program.cs` của nhánh (không đăng ký `ISupplierService`).
-  - `backend/src/ProductService/appsettings.json` (nhóm B) được trả về bản merge-base (`Password=;`, không nhận `Password=123456;`).
+  - `backend/src/ProductService/appsettings.json` (nhóm B) **giữ nguyên bản `origin/dev`** (`Password=123456;`), không đổi mật khẩu dùng chung.
   - Các file service mới từ PR #6 (`IProductService.cs`, `ProductBusinessService.cs`, `ICategoryService.cs`, `CategoryService.cs`, `ISupplierService.cs`, `SupplierService.cs`) vẫn còn trong source từ `dev` nhưng hiện **không được controller dùng tới**.
 - **Danh sách đầy đủ 12 file nhóm A đã ép về bản của nhánh:**
   1. `backend/src/OrderService/OrderService.csproj`
@@ -89,6 +89,13 @@ npx ng build --configuration production
 npx ng test --watch=false
 ```
 - **Tài khoản demo (mật khẩu `123456`)**: `admin@gmail.com`, `cashier@gmail.com`, `stock@gmail.com`, `customer@gmail.com`. `promo@gmail.com` bị chặn ở `/login`.
+
+### Chạy cục bộ khi MySQL `root` không có mật khẩu
+Do mật khẩu `root` MySQL khác nhau giữa các máy trong nhóm, **không sửa file `appsettings.json` dùng chung** (`ProductService/appsettings.json` giữ nguyên bản `origin/dev`). Thay vào đó, đặt biến môi trường trước khi chạy `ProductService` trong PowerShell (chỉ có hiệu lực trong phiên terminal đó và tiến trình con):
+```powershell
+$env:ConnectionStrings__DefaultConnection = "Server=127.0.0.1;Port=3306;Database=minimart_dev_product;User=root;Password=;CharSet=utf8mb4;"
+```
+Hoặc dùng `dotnet user-secrets` cho môi trường cá nhân.
 
 ## 6. Kết quả kiểm tra sau merge `origin/dev`
 - `dotnet build backend/MiniMart.sln`: **PASS (0 Error, 0 Warning)**

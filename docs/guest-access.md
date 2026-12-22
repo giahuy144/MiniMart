@@ -47,3 +47,12 @@
 
 ## 4. Hạn chế đã biết
 - Chưa tách khoá `localStorage` theo từng `userId`; đã giảm thiểu rủi ro riêng tư bằng cách xoá cả `minimart_cart` và `minimart_pos_cart` khi người dùng bấm đăng xuất chủ động.
+
+---
+
+## 5. Chạy cục bộ khi MySQL `root` không có mật khẩu
+Mật khẩu `root` MySQL khác nhau giữa các máy trong nhóm, vì vậy **đừng sửa file cấu hình chung** (`backend/src/ProductService/appsettings.json` giữ nguyên bản `origin/dev`). Trước khi chạy `ProductService` trên máy dùng mật khẩu rỗng, hãy đặt biến môi trường trong PowerShell (chỉ có hiệu lực trong phiên terminal đó và tiến trình con):
+```powershell
+$env:ConnectionStrings__DefaultConnection = "Server=127.0.0.1;Port=3306;Database=minimart_dev_product;User=root;Password=;CharSet=utf8mb4;"
+```
+Hoặc cấu hình riêng bằng `dotnet user-secrets`.

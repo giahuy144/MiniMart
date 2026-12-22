@@ -33,7 +33,7 @@ Nguyên tắc gộp: **Bản cuối cùng là của `feature/react-ui-api-wiring
 |---|------|----------|-------|
 | 1 | `backend/src/AuthService/AuthService.csproj` | Thêm package `MySqlConnector 2.6.1` | Giữ bản `dev` |
 | 2 | `backend/src/PromotionService/PromotionService.csproj` | Thêm package `MySqlConnector 2.6.1` | Giữ bản `dev` |
-| 3 | `backend/src/ProductService/appsettings.json` | Đổi `Password=;` thành `Password=123456;` (mâu thuẫn môi trường local/quy tắc bảo mật) | **Trả về merge-base** (`Password=;`) |
+| 3 | `backend/src/ProductService/appsettings.json` | Đổi `Password=;` thành `Password=123456;` (giữ nguyên cấu hình chung của nhánh `dev`) | **Giữ bản `origin/dev`** (`Password=123456;`) |
 | 4 | `backend/src/ProductService/Controllers/SuppliersController.cs` | Refactor sang inject `ISupplierService`, nhưng `Program.cs` của nhánh không đăng ký `ISupplierService` → lỗi DI runtime | **Trả về merge-base** (`ProductDbContext`) để khớp DI hiện tại |
 | 5 | `backend/src/ProductService/Data/ProductDbContext.cs` | Thêm `entity.Property(e => e.ImageUrl).HasColumnType("longtext")` | Giữ bản `dev` |
 | 6 | `backend/src/ProductService/Services/CategoryService.cs` | Lớp service mới của refactor PR #6 (không được controller dùng) | Giữ bản `dev` |
