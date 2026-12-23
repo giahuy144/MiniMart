@@ -20,6 +20,9 @@ export interface StoreProduct {
   productId?: number;
   stockQuantity?: number;
   expiryDate?: string | null;
+  discountPercent?: number;
+  discountQuantity?: number;
+  discountPrice?: number;
 }
 export interface CartItem extends StoreProduct {
   quantity: number;

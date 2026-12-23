@@ -1,0 +1,22 @@
+:host { display: block; }
+.inbox-page { width: min(920px, calc(100% - 40px)); margin: 0 auto; padding: 40px 0 64px; color: var(--text-primary); }
+.inbox-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
+.inbox-header h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); }
+.inbox-header p { margin: 8px 0 0; color: var(--text-secondary); }
+.inbox-eyebrow { color: var(--color-primary) !important; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+.inbox-back, .mark-read, .inbox-error button { border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); padding: 10px 14px; font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.inbox-back:hover, .mark-read:hover, .inbox-error button:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.inbox-state { padding: 28px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-surface); color: var(--text-secondary); }
+.inbox-error { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; color: #a33b2f; }
+.notification-list { display: grid; gap: 12px; }
+.notification-card { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 20px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.notification-card.unread { border-color: #eab9ac; background: #fffaf8; }
+.notification-main { min-width: 0; }
+.notification-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.notification-title-row h2 { margin: 0; font-size: 17px; }
+.notification-main > p { margin: 10px 0; line-height: 1.55; }
+.notification-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--text-secondary); font-size: 13px; }
+.notification-meta strong { color: #ad3c2d; }
+.notification-main time { display: inline-block; margin-top: 12px; color: var(--text-muted); font-size: 12px; }
+.unread-badge { padding: 3px 8px; border-radius: 999px; background: #fff0ec; color: #a33b2f; font-size: 11px; font-weight: 700; }
+@media (max-width: 640px) { .notification-card { flex-direction: column; } }

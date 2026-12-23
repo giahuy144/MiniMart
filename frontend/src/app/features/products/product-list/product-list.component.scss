@@ -32,3 +32,14 @@
 .product-image-button img { min-height: 178px; max-height: 220px; }
 .admin-add-button { min-height: 42px; padding: 0 16px; border: 0; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .admin-add-button:disabled { opacity: .5; cursor: not-allowed; }
+.expiry-offer-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 0 24px; padding: 16px 20px; border: 1px solid #e8b3a5; border-radius: var(--radius-lg); background: #fff3ef; color: #7e2e23; }
+.expiry-offer-banner > div:first-child { display: grid; gap: 4px; }
+.expiry-offer-banner strong { font-size: 16px; }
+.expiry-offer-banner span { font-size: 13px; }
+.expiry-offer-items { display: flex; flex-wrap: wrap; gap: 8px; }
+.expiry-offer-items span { padding: 6px 10px; border-radius: 999px; background: #fff; }
+.expiry-product-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0; color: var(--text-secondary); font-size: 12px; }
+.expiry-offer-badge { padding: 4px 8px; border-radius: 999px; background: #fff0ec; color: #b13d2d; font-weight: 700; }
+.expiry-product-offer strong { color: #b13d2d; }
+.expiry-detail-offer { color: #9c3628; }
+@media (max-width: 640px) { .expiry-offer-banner { padding: 14px; } }

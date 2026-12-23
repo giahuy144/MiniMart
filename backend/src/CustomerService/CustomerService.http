@@ -1,6 +1,24 @@
 @CustomerService_HostAddress = http://localhost:5170
 
-GET {{CustomerService_HostAddress}}/weatherforecast/
+### Get the signed-in customer's notifications
+GET {{CustomerService_HostAddress}}/api/customers/me/notifications
 Accept: application/json
 
-###
+### Mark one of the signed-in customer's notifications as read
+POST {{CustomerService_HostAddress}}/api/customers/me/notifications/1/read
+Accept: application/json
+
+### Distribute an urgent expiry offer (requires Admin or X-Internal-Key)
+POST {{CustomerService_HostAddress}}/api/customers/notifications/expiry-offers
+Content-Type: application/json
+X-Internal-Key: {{$dotenv INTERNAL_API_KEY}}
+
+{
+  "batchId": 123,
+  "productId": 45,
+  "batchCode": "BATCH-2026-001",
+  "expiryDate": "2026-12-30T00:00:00+07:00",
+  "discountPercent": 25,
+  "title": "Ưu đãi sắp hết hạn",
+  "message": "Giảm 25% cho lô hàng sắp hết hạn."
+}

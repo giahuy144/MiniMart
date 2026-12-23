@@ -37,9 +37,15 @@ public class RevenueReportDto
     public decimal TotalGrossAmount { get; set; }
     public decimal TotalDiscountAmount { get; set; }
     public decimal TotalRevenue { get; set; }
+    public decimal? DisposalLossAmount { get; set; }
     public decimal AverageOrderValue { get; set; }
     public decimal? EstimatedProfit { get; set; }
     public List<RevenuePeriodItemDto> Items { get; set; } = new();
+}
+
+public sealed class DisposalLossReportSourceDto
+{
+    public decimal TotalLoss { get; set; }
 }
 
 public class RevenuePeriodItemDto

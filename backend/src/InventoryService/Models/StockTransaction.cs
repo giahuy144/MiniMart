@@ -4,6 +4,14 @@ public class StockTransaction
 {
     public int Id { get; set; }
     public int ProductId { get; set; }
+    public int? BatchId { get; set; }
+    public StockTransactionType Type { get; set; } = StockTransactionType.ADJUSTMENT;
+    public string ReferenceCode { get; set; } = string.Empty;
+    public decimal UnitCost { get; set; }
+    public int AppliedDiscountPercent { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // Kept for compatibility with the existing stock/report API contract.
     public string ProductName { get; set; } = string.Empty;
     public string TransactionType { get; set; } = string.Empty; // Import, Sale, Rollback, Adjust
     public int QuantityChange { get; set; }

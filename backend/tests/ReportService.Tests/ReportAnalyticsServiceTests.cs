@@ -19,7 +19,20 @@ public class ReportAnalyticsServiceTests
         var handlerMock = new Mock<HttpMessageHandler>();
         handlerMock.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) => responder(req));
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) =>
+            {
+                var response = responder(req);
+                if (response.StatusCode == HttpStatusCode.NotFound &&
+                    req.RequestUri?.AbsolutePath.Contains("reports/disposal-loss", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    response.Dispose();
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(ApiResponse<object>.Ok(new { TotalLoss = 0m }))
+                    };
+                }
+                return response;
+            });
 
         var factoryMock = new Mock<IHttpClientFactory>();
         factoryMock.Setup(f => f.CreateClient(It.IsAny<string>()))
@@ -105,6 +118,13 @@ public class ReportAnalyticsServiceTests
                     }))
                 };
             }
+            if (url.Contains("api/inventory/reports/disposal-loss"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new { TotalLoss = 10000m }))
+                };
+            }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
 
@@ -113,7 +133,8 @@ public class ReportAnalyticsServiceTests
 
         Assert.Equal(200, res.StatusCode);
         Assert.Equal(200000m, res.Body.Data!.Data.TotalRevenue); // Khớp tổng revenue từ OrderService
-        Assert.Equal(80000m, res.Body.Data.Data.EstimatedProfit); // 200,000 - (4 * 30,000)
+        Assert.Equal(10000m, res.Body.Data.Data.DisposalLossAmount);
+        Assert.Equal(70000m, res.Body.Data.Data.EstimatedProfit); // revenue - product cost - disposal loss
         Assert.False(res.Body.Data.IsPartial);
         Assert.Contains(res.Body.Data.Warnings, w => w.Contains("ước tính"));
     }
@@ -165,9 +186,19 @@ public class ReportAnalyticsServiceTests
     [Fact]
     public async Task GetRevenueReportAsync_ShouldReturnEmptyZeros_WhenNoDataInPeriod()
     {
-        var factory = CreateMockFactory(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        var factory = CreateMockFactory(req =>
         {
-            Content = JsonContent.Create(ApiResponse<object>.Ok(Array.Empty<object>()))
+            if (req.RequestUri!.AbsolutePath.Contains("reports/disposal-loss", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(ApiResponse<object>.Ok(new { TotalLoss = 0m }))
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(ApiResponse<object>.Ok(Array.Empty<object>()))
+            };
         });
 
         var service = new ReportAnalyticsService(factory, NullLogger<ReportAnalyticsService>.Instance);

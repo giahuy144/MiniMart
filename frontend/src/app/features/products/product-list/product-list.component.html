@@ -168,9 +168,23 @@
     </div>
     <div class="store-actions">
       @if (isAdmin()) { <button class="admin-add-button" type="button" (click)="openAddForm()">+ Thêm sản phẩm</button> }
+      @if (auth.userRole() === 'Customer') { <a class="cart-shortcut" routerLink="/notifications">Hộp thư</a> }
       @if (!auth.isLoggedIn() || auth.userRole() === 'Customer') { <a class="cart-shortcut" routerLink="/cart">Giỏ hàng <span class="cart-count">{{ cart.itemCount() }}</span></a> }
     </div>
   </div>
+  @if (urgentExpiryOffers().length > 0) {
+    <aside class="expiry-offer-banner" aria-label="Ưu đãi sản phẩm cận hạn">
+      <div>
+        <strong>Ưu đãi cận date -50%</strong>
+        <span>Giá ưu đãi tự áp dụng theo lô FEFO khi thanh toán.</span>
+      </div>
+      <div class="expiry-offer-items">
+        @for (product of urgentExpiryOffers().slice(0, 3); track product.id) {
+          <span>{{ product.name }} · tối đa {{ product.discountQuantity }} {{ product.unit }}</span>
+        }
+      </div>
+    </aside>
+  }
   <div class="catalog-tools">
     <label class="search-box"
       ><span class="search-mark" aria-hidden="true"></span
@@ -208,6 +222,13 @@
         <div class="product-copy">
           <p class="product-category">{{ p.category }}</p>
           <h3>{{ p.name }}</h3>
+          @if (p.discountPercent) {
+            <div class="expiry-product-offer">
+              <span class="expiry-offer-badge">Cận date -{{ p.discountPercent }}%</span>
+              <span>Tối đa {{ p.discountQuantity }} {{ p.unit }}</span>
+              <strong>{{ p.discountPrice | currency: 'VND' : 'symbol' : '1.0-0' : 'vi-VN' }}</strong>
+            </div>
+          }
           <div class="product-buy-row">
             <div>
               <strong>{{ p.price | currency: 'VND' : 'symbol' : '1.0-0' : 'vi-VN' }}</strong
@@ -266,6 +287,12 @@
                   <small class="detail-vat">Giá sản phẩm đã gồm VAT và chưa gồm phí vận chuyển (nếu có)</small>
                 </div>
               </div>
+              @if (product.discountPercent) {
+                <div class="detail-row expiry-detail-offer">
+                  <span class="detail-label">Ưu đãi theo lô</span>
+                  <span>Giảm {{ product.discountPercent }}% cho tối đa {{ product.discountQuantity }} {{ product.unit }}; giá được chốt theo FEFO khi thanh toán.</span>
+                </div>
+              }
               <div class="detail-row">
                 <span class="detail-label">Tình trạng</span>
                 <span class="mm-badge mm-badge-success">Còn hàng</span>

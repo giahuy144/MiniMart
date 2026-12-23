@@ -165,6 +165,12 @@
                     <app-icon name="plus" [size]="14" />
                   </span>
                 </div>
+                @if (p.discountPercent) {
+                  <div class="pos-expiry-offer">
+                    <strong>Giảm {{ p.discountPercent }}%</strong>
+                    <span>Tối đa {{ p.discountQuantity }} · {{ money(p.discountPrice ?? p.price) }}/sp</span>
+                  </div>
+                }
                 <div class="product-stock">
                   <span class="stock-dot"></span>
                   {{ stockBadgeLabel(p) }}
@@ -335,7 +341,21 @@
             {{ promoEnabled() ? 'Đang bật' : 'Áp dụng' }}
           </button>
         </div>
-        @if (promoEnabled()) {
+        @if (!isDemoMode) {
+          <p class="promo-active-note">
+            @if (appliedPromoCode()) {
+              Đã áp dụng mã {{ appliedPromoCode() }}.
+            } @else if (automaticPromoLoading()) {
+              Đang kiểm tra khuyến mãi phù hợp...
+            } @else if (automaticPromoError()) {
+              {{ automaticPromoError() }}
+            } @else if (automaticPromoCode()) {
+              Tự động áp dụng {{ automaticPromoCode() }} · giảm {{ money(automaticPromoDiscount()) }} (tạm tính).
+            } @else {
+              Chưa có mã phù hợp. Hệ thống tự kiểm tra lại khi giỏ hàng thay đổi.
+            }
+          </p>
+        } @else if (promoEnabled()) {
           <p class="promo-active-note">Đã bật ưu đãi cửa hàng: giảm 5% (bấm F8 để tắt)</p>
         }
 
@@ -436,7 +456,11 @@
 
         <div class="cart-footnote">
           <app-icon name="check" [size]="12" />
-          <span>Giao dịch mẫu · Chỉ lưu trong phiên hiện tại</span>
+          @if (!isDemoMode && cartHasBatchOffers()) {
+            <span>Ưu đãi theo lô áp dụng theo FEFO; giá cuối cùng được xác nhận trên hóa đơn.</span>
+          } @else {
+            <span>Giao dịch mẫu · Chỉ lưu trong phiên hiện tại</span>
+          }
         </div>
       </div>
     </aside>
@@ -526,6 +550,12 @@
         <p>HÓA ĐƠN DEMO · #{{ r.id }} · {{ r.createdAt }}</p>
       </div>
       <p class="receipt-meta">Khách hàng: {{ r.customer }}</p>
+      @if (r.promotionCode) {
+        <p class="receipt-meta">Mã khuyến mãi: {{ r.promotionCode }}</p>
+      }
+      @if (r.notes) {
+        <p class="receipt-meta">{{ r.notes }}</p>
+      }
       <div class="receipt-items">
         @for (item of r.items; track item.id) {
           <div class="receipt-row">

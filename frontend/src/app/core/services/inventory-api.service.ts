@@ -31,6 +31,66 @@ export interface ImportReceiptDetailApiDto {
   productName: string;
   quantity: number;
   importPrice: number;
+  batchCode?: string | null;
+  manufactureDate?: string | null;
+  expiryDate?: string | null;
+}
+
+export type StockBatchStatus =
+  | 'NORMAL'
+  | 'NEAR_EXPIRY_20'
+  | 'NEAR_EXPIRY_50'
+  | 'EXPIRED'
+  | 'RETURNED_TO_SUPPLIER'
+  | 'DISPOSED';
+
+export type DisposalRecordType = 'DISPOSAL' | 'RETURN_SUPPLIER';
+export type DisposalRecordStatus = 'PENDING' | 'APPROVED';
+
+export interface StockBatchApiDto {
+  id: number;
+  batchCode: string;
+  productId: number;
+  manufactureDate: string | null;
+  expiryDate: string | null;
+  initialQuantity: number;
+  remainingQuantity: number;
+  costPrice: number;
+  discountPercent: number;
+  status: StockBatchStatus;
+  supplier: string;
+  receivedAt: string;
+}
+
+export interface ImportStockBatchApiRequest {
+  productId: number;
+  batchCode?: string;
+  manufactureDate?: string | null;
+  expiryDate: string;
+  quantity: number;
+  costPrice: number;
+  minStockLevel?: number;
+  supplier?: string;
+  referenceCode?: string;
+  note?: string;
+}
+
+export interface DisposalRecordApiDto {
+  id: number;
+  recordCode: string;
+  batchId: number;
+  batchCode: string;
+  productId: number;
+  type: DisposalRecordType;
+  quantity: number;
+  costPrice: number;
+  lossAmount: number;
+  reason: string;
+  createdBy: string;
+  approvedBy: string | null;
+  status: DisposalRecordStatus;
+  createdAt: string;
+  approvedAt: string | null;
 }
 
 export interface ImportReceiptApiDto {
@@ -57,6 +117,9 @@ export interface CreateImportReceiptApiRequest {
     barcode: string;
     quantity: number;
     importPrice: number;
+    batchCode?: string;
+    manufactureDate?: string | null;
+    expiryDate?: string | null;
   }>;
 }
 
@@ -95,5 +158,50 @@ export class InventoryApiService {
 
   createImportReceipt(payload: CreateImportReceiptApiRequest): Observable<ApiResponse<ImportReceiptApiDto>> {
     return this.http.post<ApiResponse<ImportReceiptApiDto>>(`${this.baseUrl}/import-receipts`, payload);
+  }
+
+  importBatch(payload: ImportStockBatchApiRequest): Observable<ApiResponse<StockBatchApiDto>> {
+    return this.http.post<ApiResponse<StockBatchApiDto>>(`${this.baseUrl}/import`, payload);
+  }
+
+  getBatches(productId?: number): Observable<ApiResponse<StockBatchApiDto[]>> {
+    let params = new HttpParams();
+    if (productId !== undefined) params = params.set('productId', productId);
+    return this.http.get<ApiResponse<StockBatchApiDto[]>>(`${this.baseUrl}/batches`, { params });
+  }
+
+  getExpiringBatches(days = 30): Observable<ApiResponse<StockBatchApiDto[]>> {
+    const params = new HttpParams().set('days', days);
+    return this.http.get<ApiResponse<StockBatchApiDto[]>>(`${this.baseUrl}/batches/expiring`, { params });
+  }
+
+  disposeBatch(batchId: number, reason: string): Observable<ApiResponse<DisposalRecordApiDto>> {
+    return this.http.post<ApiResponse<DisposalRecordApiDto>>(
+      `${this.baseUrl}/batches/${batchId}/dispose`,
+      { reason },
+    );
+  }
+
+  returnBatchToSupplier(batchId: number, reason = 'Trả nhà cung cấp'): Observable<ApiResponse<DisposalRecordApiDto>> {
+    return this.http.post<ApiResponse<DisposalRecordApiDto>>(
+      `${this.baseUrl}/batches/${batchId}/return-supplier`,
+      { reason },
+    );
+  }
+
+  getDisposalRecords(
+    status?: DisposalRecordStatus,
+    from?: string,
+    to?: string,
+  ): Observable<ApiResponse<DisposalRecordApiDto[]>> {
+    let params = new HttpParams();
+    if (status) params = params.set('status', status);
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<ApiResponse<DisposalRecordApiDto[]>>(`${this.baseUrl}/disposals`, { params });
+  }
+
+  approveDisposalRecord(id: number): Observable<ApiResponse<DisposalRecordApiDto>> {
+    return this.http.post<ApiResponse<DisposalRecordApiDto>>(`${this.baseUrl}/disposals/${id}/approve`, {});
   }
 }

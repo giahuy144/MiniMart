@@ -56,6 +56,8 @@ builder.Services.AddHttpClient(OrderHistoryClient.ClientName, client =>
 builder.Services.AddScoped<IOrderHistoryClient, OrderHistoryClient>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<ICustomerManagementService, CustomerManagementService>();
+builder.Services.AddScoped<ICustomerNotificationService, CustomerNotificationService>();
+builder.Services.AddScoped<IValidator<CustomerService.DTOs.ExpiryOfferRequestDto>, ExpiryOfferRequestValidator>();
 builder.Services.AddScoped<IValidator<CustomerService.DTOs.CreateCustomerDto>, CreateCustomerDtoValidator>();
 builder.Services.AddScoped<IValidator<CustomerService.DTOs.UpdateCustomerDto>, UpdateCustomerDtoValidator>();
 builder.Services.AddScoped<IValidator<CustomerService.DTOs.UpdateCustomerStatusDto>, UpdateCustomerStatusDtoValidator>();
@@ -73,6 +75,30 @@ using (var scope = app.Services.CreateScope())
     try
     {
         context.Database.EnsureCreated();
+
+        // EnsureCreated creates all tables for new databases, but does not update existing MySQL schemas.
+        // Add only this new table idempotently; existing customer and points tables remain untouched.
+        if (context.Database.IsRelational())
+        {
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS `CustomerNotifications` (
+                    `Id` int NOT NULL AUTO_INCREMENT,
+                    `CustomerId` int NOT NULL,
+                    `BatchId` int NOT NULL,
+                    `ProductId` int NOT NULL,
+                    `BatchCode` varchar(80) NOT NULL,
+                    `ExpiryDate` datetime(6) NOT NULL,
+                    `DiscountPercent` decimal(5,2) NOT NULL,
+                    `Title` varchar(200) NOT NULL,
+                    `Message` varchar(1000) NOT NULL,
+                    `IsRead` tinyint(1) NOT NULL DEFAULT 0,
+                    `CreatedAt` datetime(6) NOT NULL,
+                    PRIMARY KEY (`Id`),
+                    UNIQUE KEY `IX_CustomerNotifications_CustomerId_BatchId` (`CustomerId`, `BatchId`),
+                    KEY `IX_CustomerNotifications_CustomerId_CreatedAt` (`CustomerId`, `CreatedAt`)
+                );
+                """);
+        }
     }
     catch (Exception ex)
     {

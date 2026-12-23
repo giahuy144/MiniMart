@@ -46,6 +46,19 @@ export interface CustomerOrderApiDto {
   createdAt: string;
 }
 
+export interface CustomerNotificationApiDto {
+  id: number;
+  batchId: number;
+  productId: number;
+  batchCode: string;
+  expiryDate: string;
+  discountPercent: number;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
 export interface CustomerQueryParams {
   search?: string;
   tier?: string;
@@ -117,5 +130,13 @@ export class CustomerApiService {
   getCustomerOrders(id: number, page = 1, pageSize = 20): Observable<PagedApiResponse<CustomerOrderApiDto>> {
     const params = new HttpParams().set('page', page).set('pageSize', pageSize);
     return this.http.get<PagedApiResponse<CustomerOrderApiDto>>(`${this.baseUrl}/${id}/orders`, { params });
+  }
+
+  getMyNotifications(): Observable<ApiResponse<CustomerNotificationApiDto[]>> {
+    return this.http.get<ApiResponse<CustomerNotificationApiDto[]>>(`${this.baseUrl}/me/notifications`);
+  }
+
+  markNotificationAsRead(id: number): Observable<ApiResponse<boolean>> {
+    return this.http.post<ApiResponse<boolean>>(`${this.baseUrl}/me/notifications/${id}/read`, {});
   }
 }

@@ -273,6 +273,11 @@ public class ReportExcelExportService : IReportExcelExportService
         if (report.Data.EstimatedProfit.HasValue)
         {
             row += 2;
+            SetSafeText(ws.Cell(row, 1), "Chi phí thất thoát hàng hủy (VNĐ)");
+            ws.Cell(row, 1).Style.Font.Bold = true;
+            ws.Cell(row, 2).Value = report.Data.DisposalLossAmount ?? 0m;
+            ws.Cell(row, 2).Style.NumberFormat.Format = "#,##0";
+            row++;
             SetSafeText(ws.Cell(row, 1), "Lợi nhuận ước tính (VNĐ)");
             ws.Cell(row, 1).Style.Font.Bold = true;
             ws.Cell(row, 2).Value = report.Data.EstimatedProfit.Value;

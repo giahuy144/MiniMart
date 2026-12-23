@@ -11,6 +11,7 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
 import { ToastService } from '../../../core/services/toast.service';
 import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
 import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
+import { InventoryApiService, StockBatchApiDto } from '../../../core/services/inventory-api.service';
 import { environment } from '../../../../environments/environment';
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
@@ -174,6 +175,7 @@ export class ProductListComponent {
   readonly isDemoMode = environment.demoMode;
   readonly isLoadingApi = signal(false);
   readonly apiProducts = signal<StoreProduct[]>([]);
+  readonly urgentExpiryOffers = computed(() => this.apiProducts().filter((product) => (product.discountPercent ?? 0) >= 50));
   readonly sortBy = signal<'default' | 'price' | 'name'>('default');
   readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
@@ -241,6 +243,7 @@ export class ProductListComponent {
     private readonly toast: ToastService,
     private readonly productApi: ProductApiService,
     private readonly catalogFacade: CatalogFacadeService,
+    private readonly inventoryApi: InventoryApiService,
   ) {
     if (!this.isDemoMode) {
       this.loadBackofficeProducts();
@@ -264,6 +267,7 @@ export class ProductListComponent {
             description: p.description || '',
           }));
         this.apiProducts.set(mapped);
+        this.loadExpiryOffers();
         // Nếu danh mục đang chọn không còn tồn tại trong dữ liệu thật thì tự quay về "Tất cả"
         if (this.selectedCategory() !== 'Tất cả') {
           const sel = this.normalizeCompare(this.selectedCategory());
@@ -280,6 +284,43 @@ export class ProductListComponent {
         this.isLoadingApi.set(false);
         this.toast.show(err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.', 'danger');
       },
+    });
+  }
+
+  private loadExpiryOffers(): void {
+    this.inventoryApi.getExpiringBatches(30).subscribe({
+      next: (response) => {
+        if (!response.success || !response.data) {
+          this.toast.show(response.message || 'Không thể tải ưu đãi cận hạn sử dụng.', 'warning');
+          return;
+        }
+
+        const offers = new Map<number, StockBatchApiDto[]>();
+        for (const batch of response.data) {
+          if (batch.remainingQuantity <= 0 || !batch.expiryDate) continue;
+          const productBatches = offers.get(batch.productId) ?? [];
+          productBatches.push(batch);
+          offers.set(batch.productId, productBatches);
+        }
+
+        this.apiProducts.update((products) => products.map((product) => {
+          const batches = offers.get(Number(product.id)) ?? [];
+          if (batches.length === 0) return product;
+          const highestDiscount = Math.max(...batches.map((batch) => batch.discountPercent));
+          const discountedBatches = batches.filter((batch) => batch.discountPercent === highestDiscount);
+          const earliestExpiry = discountedBatches
+            .map((batch) => batch.expiryDate!)
+            .sort()[0];
+          return {
+            ...product,
+            discountPercent: highestDiscount,
+            discountQuantity: discountedBatches.reduce((total, batch) => total + batch.remainingQuantity, 0),
+            discountPrice: Math.round(product.price * (100 - highestDiscount) / 100),
+            expiryDate: earliestExpiry,
+          };
+        }));
+      },
+      error: () => this.toast.show('Không thể tải ưu đãi cận hạn sử dụng từ kho.', 'warning'),
     });
   }
   categoryIcon(cat: string): string {

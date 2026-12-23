@@ -1,0 +1,44 @@
+<section class="inbox-page">
+  <header class="inbox-header">
+    <div>
+      <p class="inbox-eyebrow">MINIMART</p>
+      <h1>Hộp thư ưu đãi</h1>
+      <p>Thông báo ưu đãi sản phẩm cận hạn sử dụng dành cho bạn.</p>
+    </div>
+    <a class="inbox-back" routerLink="/products">Quay lại mua sắm</a>
+  </header>
+
+  @if (loading()) {
+    <div class="inbox-state" role="status">Đang tải thông báo...</div>
+  } @else if (error()) {
+    <div class="inbox-state inbox-error" role="alert">
+      <span>{{ error() }}</span>
+      <button type="button" (click)="loadNotifications()">Thử lại</button>
+    </div>
+  } @else if (notifications().length === 0) {
+    <div class="inbox-state">Bạn chưa có thông báo ưu đãi nào.</div>
+  } @else {
+    <div class="notification-list">
+      @for (notification of notifications(); track notification.id) {
+        <article class="notification-card" [class.unread]="!notification.isRead">
+          <div class="notification-main">
+            <div class="notification-title-row">
+              <h2>{{ notification.title }}</h2>
+              @if (!notification.isRead) { <span class="unread-badge">Mới</span> }
+            </div>
+            <p>{{ notification.message }}</p>
+            <div class="notification-meta">
+              <span>Lô {{ notification.batchCode }}</span>
+              <span>Hạn dùng {{ notification.expiryDate | date: 'dd/MM/yyyy' }}</span>
+              <strong>Giảm {{ notification.discountPercent }}%</strong>
+            </div>
+            <time>{{ notification.createdAt | date: 'dd/MM/yyyy HH:mm' }}</time>
+          </div>
+          @if (!notification.isRead) {
+            <button type="button" class="mark-read" (click)="markAsRead(notification)">Đánh dấu đã đọc</button>
+          }
+        </article>
+      }
+    </div>
+  }
+</section>

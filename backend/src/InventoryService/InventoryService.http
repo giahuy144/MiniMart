@@ -1,6 +1,146 @@
-@InventoryService_HostAddress = http://localhost:5174
+@baseUrl = http://localhost:5003
 
-GET {{InventoryService_HostAddress}}/weatherforecast/
-Accept: application/json
+### Inventory summary
+GET {{baseUrl}}/api/inventory/items
 
-###
+### One product's inventory
+GET {{baseUrl}}/api/inventory/items/1
+
+### Current non-empty batches
+GET {{baseUrl}}/api/inventory/batches?productId=1
+
+### Receive a batch
+POST {{baseUrl}}/api/inventory/batches
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "batchCode": "MILK-20261222-A",
+  "quantity": 30,
+  "costPrice": 7200,
+  "manufactureDate": "2026-12-01T00:00:00+07:00",
+  "expiryDate": "2027-01-15T23:59:59+07:00",
+  "supplier": "Nhà cung cấp mẫu",
+  "minStockLevel": 10,
+  "referenceCode": "GRN-20261222-001",
+  "note": "Nhập sữa tươi"
+}
+
+### Import a batch (blank batchCode is generated as LO-yyyyMMdd-XXX)
+POST {{baseUrl}}/api/inventory/import
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 30,
+  "costPrice": 7200,
+  "manufactureDate": "2026-12-01T00:00:00+07:00",
+  "expiryDate": "2027-01-15T23:59:59+07:00",
+  "supplier": "Nhà cung cấp mẫu",
+  "referenceCode": "GRN-20261223-001",
+  "note": "Nhập sữa tươi"
+}
+
+### Deduct using FEFO (also called by OrderService)
+POST {{baseUrl}}/api/inventory/deduct
+Content-Type: application/json
+
+{
+  "orderId": "ORD-20261222-001",
+  "performedBy": "OrderService",
+  "items": [
+    { "productId": 1, "quantity": 3 }
+  ]
+}
+
+### Roll back a deducted order
+POST {{baseUrl}}/api/inventory/rollback
+Content-Type: application/json
+
+{
+  "orderId": "ORD-20261222-001",
+  "reason": "Đơn hàng bị hủy",
+  "items": [
+    { "productId": 1, "quantity": 3 }
+  ]
+}
+
+### Dispose stock from a specific batch (replace batchId with the received batch's ID)
+POST {{baseUrl}}/api/inventory/disposals
+Content-Type: application/json
+
+{
+  "batchId": 1,
+  "quantity": 2,
+  "reason": "Hàng hỏng bao bì",
+  "referenceCode": "DSP-20261222-001"
+}
+
+### Dispose all remaining units in a batch
+POST {{baseUrl}}/api/inventory/batches/1/dispose
+Content-Type: application/json
+
+{
+  "reason": "Lô hàng hết hạn",
+  "referenceCode": "DSP-20261223-001"
+}
+
+### Return all remaining units in a batch to its supplier
+POST {{baseUrl}}/api/inventory/batches/1/return-supplier
+Content-Type: application/json
+
+{
+  "referenceCode": "RTN-20261223-001"
+}
+
+### List disposal/return records, optionally filtering by status and creation date
+GET {{baseUrl}}/api/inventory/disposals?status=PENDING&from=2026-12-01T00:00:00%2B07:00&to=2026-12-31T23:59:59%2B07:00
+
+### Approve a pending disposal/return record (Admin only)
+POST {{baseUrl}}/api/inventory/disposals/1/approve
+Content-Type: application/json
+
+{}
+
+### Disposal loss total for a date range
+GET {{baseUrl}}/api/inventory/reports/disposal-loss?from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z
+
+### Reconcile stock to the physical count
+POST {{baseUrl}}/api/inventory/reconciliations
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "actualQuantity": 24,
+  "reason": "Kiểm kê cuối ca",
+  "performedBy": "Stockkeeper"
+}
+
+### Batches expiring within 30 days
+GET {{baseUrl}}/api/inventory/batches/expiring?days=30
+
+### Products at or below minimum stock
+GET {{baseUrl}}/api/inventory/low-stock
+
+### Legacy import receipt route (now creates one batch per item)
+POST {{baseUrl}}/api/inventory/import-receipts
+Content-Type: application/json
+
+{
+  "supplierId": 1,
+  "supplierName": "Nhà cung cấp mẫu",
+  "createdBy": "Stockkeeper",
+  "note": "Phiếu nhập mẫu",
+  "items": [
+    {
+      "productId": 1,
+      "productName": "Sữa tươi",
+      "barcode": "8934673123456",
+      "quantity": 20,
+      "importPrice": 7200,
+      "batchCode": "MILK-20261222-B",
+      "manufactureDate": "2026-12-01T00:00:00+07:00",
+      "expiryDate": "2027-01-20T23:59:59+07:00"
+    }
+  ]
+}

@@ -65,6 +65,7 @@ public class ReportAnalyticsService : IReportAnalyticsService
         var warnings = new List<string>();
         bool isPartial = false;
         decimal? estimatedProfit = null;
+        decimal? disposalLossAmount = null;
 
         if (totalOrders == 0)
         {
@@ -126,12 +127,30 @@ public class ReportAnalyticsService : IReportAnalyticsService
             }
         }
 
+        var disposalLossUrl =
+            $"api/inventory/reports/disposal-loss?from={FormatUtc(fromUtc)}&to={FormatUtc(toUtc)}";
+        var disposalLossResponse =
+            await GetAsync<ApiResponse<DisposalLossReportSourceDto>>(InventoryClientName, disposalLossUrl, ct);
+        if (disposalLossResponse is { Success: true, Data: not null })
+        {
+            disposalLossAmount = disposalLossResponse.Data.TotalLoss;
+            if (estimatedProfit.HasValue)
+                estimatedProfit -= disposalLossAmount.Value;
+        }
+        else
+        {
+            estimatedProfit = null;
+            isPartial = true;
+            warnings.Add("Không thể lấy chi phí thất thoát hàng hủy; tạm ẩn lợi nhuận ước tính.");
+        }
+
         var dto = new RevenueReportDto
         {
             TotalOrderCount = totalOrders,
             TotalGrossAmount = items.Sum(x => x.GrossAmount),
             TotalDiscountAmount = items.Sum(x => x.DiscountAmount),
             TotalRevenue = totalRevenue,
+            DisposalLossAmount = disposalLossAmount,
             AverageOrderValue = totalOrders > 0 ? Math.Round(totalRevenue / totalOrders, 2) : 0m,
             EstimatedProfit = estimatedProfit,
             Items = items

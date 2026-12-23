@@ -96,6 +96,22 @@
   margin-bottom: 20px;
 }
 
+.financial-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.financial-kpi-card { min-width: 0; }
+.disposal-loss-card .kpi-val { color: var(--bo-danger, #b84343); }
+.revenue-report-error {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; margin: 0 0 16px; padding: 12px 14px;
+  border: 1px solid var(--bo-danger-border, #f3c4c4); border-radius: 8px;
+  background: var(--bo-danger-soft, #fcecec); color: var(--bo-danger, #b84343); font-size: 13px;
+}
+
 .kpi-card {
   padding: 20px;
   display: flex;
@@ -427,6 +443,7 @@
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .financial-kpi-grid { grid-template-columns: 1fr; }
   .chart-grid,
   .ops-grid {
     grid-template-columns: 1fr;
@@ -437,6 +454,7 @@
   .kpi-grid {
     grid-template-columns: 1fr;
   }
+  .financial-kpi-grid { grid-template-columns: 1fr; }
   .box {
     padding: 18px;
   }

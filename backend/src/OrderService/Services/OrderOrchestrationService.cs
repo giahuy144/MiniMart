@@ -157,38 +157,148 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         }
 
         order.SubTotal = subTotal;
+        var batchDiscount = 0m;
+        bool inventoryDeducted = false;
 
-        // BƯỚC 2: Gọi Promotion Service để tính giảm giá (nếu có mã)
-        decimal promoDiscount = 0;
-        if (!string.IsNullOrWhiteSpace(order.PromotionCode))
+        // Deduct first so all later discounts are calculated from the actual FEFO allocations.
+        var deductReq = new
         {
-            try
+            OrderId = order.OrderNumber,
+            Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
+            PerformedBy = order.CreatedBy
+        };
+        try
+        {
+            using var invRes = await client.PostAsJsonAsync(
+                $"{InventoryServiceUrl}/api/inventory/deduct",
+                deductReq,
+                cancellationToken);
+
+            if (!invRes.IsSuccessStatusCode)
             {
-                var promoReq = new
-                {
-                    PromoCode = order.PromotionCode,
-                    OrderTotal = subTotal,
-                    CustomerId = request.CustomerId?.ToString()
-                };
+                var invError = await invRes.Content.ReadFromJsonAsync<ApiResponse<bool>>(cancellationToken);
+                var reason = invError?.Message ?? "Không đủ hàng trong kho để tạo đơn.";
+                await TryPersistFailedOrderAsync(order, reason);
+                return ApiResponse<OrderDto>.Fail(reason);
+            }
 
-                var promoRes = await client.PostAsJsonAsync(
-                    $"{PromotionServiceUrl}/api/promotions/calculate",
-                    promoReq,
+            inventoryDeducted = true;
+            var inventoryResult =
+                await invRes.Content.ReadFromJsonAsync<ApiResponse<DeductStockTempDto>>(cancellationToken);
+            if (inventoryResult is not { Success: true, Data.Allocations: not null })
+            {
+                await RollbackInventorySafeAsync(client, order, "Phản hồi FEFO không hợp lệ");
+                await TryPersistFailedOrderAsync(order, "Inventory Service trả về phân bổ FEFO không hợp lệ.");
+                return ApiResponse<OrderDto>.Fail("Không thể xác nhận giá bán theo lô từ Inventory Service.");
+            }
+
+            var requestedQuantities = order.Details
+                .GroupBy(detail => detail.ProductId)
+                .ToDictionary(group => group.Key, group => group.Sum(detail => detail.Quantity));
+            var allocatedQuantities = new Dictionary<int, int>();
+            foreach (var allocation in inventoryResult.Data.Allocations)
+            {
+                if (allocation.Quantity <= 0 ||
+                    allocation.AppliedDiscountPercent is not (0 or 20 or 50) ||
+                    !requestedQuantities.ContainsKey(allocation.ProductId))
+                {
+                    await RollbackInventorySafeAsync(client, order, "Phân bổ FEFO không hợp lệ");
+                    await TryPersistFailedOrderAsync(order, "Inventory Service trả về phân bổ FEFO không hợp lệ.");
+                    return ApiResponse<OrderDto>.Fail("Phân bổ lô hàng không khớp với đơn hàng.");
+                }
+
+                allocatedQuantities[allocation.ProductId] =
+                    allocatedQuantities.GetValueOrDefault(allocation.ProductId) + allocation.Quantity;
+                var unitPrice = order.Details.First(detail => detail.ProductId == allocation.ProductId).UnitPrice;
+                batchDiscount += Math.Round(
+                    unitPrice * allocation.Quantity * allocation.AppliedDiscountPercent / 100m,
+                    2,
+                    MidpointRounding.AwayFromZero);
+            }
+
+            if (requestedQuantities.Any(pair =>
+                    allocatedQuantities.GetValueOrDefault(pair.Key) != pair.Value))
+            {
+                await RollbackInventorySafeAsync(client, order, "Số lượng phân bổ FEFO không khớp");
+                await TryPersistFailedOrderAsync(order, "Số lượng phân bổ FEFO không khớp với đơn hàng.");
+                return ApiResponse<OrderDto>.Fail("Số lượng hàng được phân bổ theo lô không khớp với đơn.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Lỗi kết nối Inventory Service khi trừ kho cho đơn {OrderNumber}", order.OrderNumber);
+            if (inventoryDeducted)
+                await RollbackInventorySafeAsync(client, order, "Phản hồi phân bổ FEFO không hợp lệ");
+            await TryPersistFailedOrderAsync(order, "Lỗi kết nối Inventory Service khi trừ kho.");
+            return ApiResponse<OrderDto>.Fail("Lỗi kết nối đến Inventory Service khi kiểm tra tồn kho.");
+        }
+
+        if (batchDiscount > 0)
+        {
+            order.Notes = string.IsNullOrWhiteSpace(order.Notes)
+                ? $"Giảm giá cận date theo lô (-{batchDiscount:N0}đ)"
+                : $"{order.Notes} | Giảm giá cận date theo lô (-{batchDiscount:N0}đ)";
+        }
+
+        var amountAfterBatchDiscount = Math.Max(0, subTotal - batchDiscount);
+
+        // BƯỚC 2: Tính mã được nhập hoặc tự chọn ưu đãi tốt nhất đủ điều kiện.
+        decimal promoDiscount = 0;
+        var manuallyRequestedPromoCode = order.PromotionCode;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(manuallyRequestedPromoCode))
+            {
+                var manualPromo = await CalculatePromotionAsync(
+                    client,
+                    manuallyRequestedPromoCode,
+                    amountAfterBatchDiscount,
+                    request.CustomerId?.ToString(),
                     cancellationToken);
-
-                if (promoRes.IsSuccessStatusCode)
+                if (!manualPromo.IsValid)
                 {
-                    var promoData = await promoRes.Content.ReadFromJsonAsync<ApiResponse<PromoCalculateResultTempDto>>(cancellationToken);
-                    if (promoData is { Success: true, Data: { IsValid: true } })
-                    {
-                        promoDiscount = Math.Clamp(promoData.Data.DiscountAmount, 0, subTotal);
-                    }
+                    await RollbackInventorySafeAsync(client, order, "Mã khuyến mãi không hợp lệ");
+                    await TryPersistFailedOrderAsync(order, manualPromo.Message);
+                    return ApiResponse<OrderDto>.Fail(manualPromo.Message);
+                }
+                promoDiscount = Math.Clamp(manualPromo.DiscountAmount, 0, amountAfterBatchDiscount);
+            }
+            else
+            {
+                var bestPromo = await CalculateBestPromotionAsync(
+                    client,
+                    amountAfterBatchDiscount,
+                    request.CustomerId?.ToString(),
+                    cancellationToken);
+                if (bestPromo is not null)
+                {
+                    order.PromotionCode = bestPromo.Value.PromoCode;
+                    promoDiscount = Math.Clamp(bestPromo.Value.DiscountAmount, 0, amountAfterBatchDiscount);
                 }
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Không thể kết nối Promotion Service cho mã {PromoCode}, tiếp tục với 0 giảm giá", order.PromotionCode);
-            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await RollbackInventorySafeAsync(client, order, "Checkout bị hủy trước khi áp dụng khuyến mãi");
+            await TryPersistFailedOrderAsync(order, "Checkout bị hủy trước khi hoàn tất.");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không thể xác định khuyến mãi cho đơn {OrderNumber}", order.OrderNumber);
+            await RollbackInventorySafeAsync(client, order, "Không thể xác định khuyến mãi");
+            await TryPersistFailedOrderAsync(order, "Không thể kết nối Promotion Service để áp dụng khuyến mãi.");
+            return ApiResponse<OrderDto>.Fail("Không thể kiểm tra khuyến mãi. Vui lòng thử lại.");
+        }
+
+        if (promoDiscount > 0)
+        {
+            var appliedPromoNote = string.IsNullOrWhiteSpace(manuallyRequestedPromoCode)
+                ? $"Tự động áp dụng mã {order.PromotionCode} (-{promoDiscount:N0}đ)"
+                : $"Áp dụng mã {order.PromotionCode} (-{promoDiscount:N0}đ)";
+            order.Notes = string.IsNullOrWhiteSpace(order.Notes)
+                ? appliedPromoNote
+                : $"{order.Notes} | {appliedPromoNote}";
         }
 
         // BƯỚC 2b: Đổi điểm tích lũy (nếu có RedeemPoints)
@@ -196,7 +306,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         bool pointsRedeemed = false;
         if (request.RedeemPoints is > 0 && request.CustomerId is > 0)
         {
-            var amountAfterPromo = Math.Max(0, subTotal - promoDiscount);
+            var amountAfterPromo = Math.Max(0, amountAfterBatchDiscount - promoDiscount);
             try
             {
                 using var redeemRes = await customerClient.PostAsJsonAsync(
@@ -212,6 +322,10 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 var redeemData = await redeemRes.Content.ReadFromJsonAsync<ApiResponse<RedeemPointsTempDto>>(cancellationToken);
                 if (!redeemRes.IsSuccessStatusCode || redeemData is null || !redeemData.Success || redeemData.Data is null)
                 {
+                    await RollbackInventorySafeAsync(client, order, "Không thể đổi điểm tích lũy");
+                    await TryPersistFailedOrderAsync(
+                        order,
+                        redeemData?.Message ?? "Không thể đổi điểm tích lũy cho đơn hàng.");
                     return ApiResponse<OrderDto>.Fail(redeemData?.Message ?? "Không thể đổi điểm tích lũy cho đơn hàng.");
                 }
 
@@ -224,65 +338,14 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Lỗi kết nối CustomerService khi đổi điểm cho OrderNumber={OrderNumber}", order.OrderNumber);
+                await RollbackInventorySafeAsync(client, order, "Lỗi kết nối khi đổi điểm");
+                await TryPersistFailedOrderAsync(order, "Không thể kết nối Customer Service để đổi điểm.");
                 return ApiResponse<OrderDto>.Fail("Không thể kết nối đến Customer Service để đổi điểm.");
             }
         }
 
-        order.DiscountAmount = promoDiscount + pointDiscount;
+        order.DiscountAmount = batchDiscount + promoDiscount + pointDiscount;
         order.TotalAmount = Math.Max(0, subTotal - order.DiscountAmount);
-
-        // BƯỚC 3: Gọi Inventory Service để kiểm tra và trừ kho
-        var deductReq = new
-        {
-            OrderId = order.OrderNumber,
-            Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
-            PerformedBy = order.CreatedBy
-        };
-
-        bool inventoryDeducted = false;
-        try
-        {
-            var invRes = await client.PostAsJsonAsync(
-                $"{InventoryServiceUrl}/api/inventory/deduct",
-                deductReq,
-                cancellationToken);
-
-            if (!invRes.IsSuccessStatusCode)
-            {
-                string? invMessage = null;
-                try
-                {
-                    var invError = await invRes.Content.ReadFromJsonAsync<ApiResponse<bool>>(cancellationToken);
-                    invMessage = invError?.Message;
-                }
-                catch
-                {
-                    // Bỏ qua nếu body lỗi không đúng chuẩn ApiResponse
-                }
-
-                if (pointsRedeemed && request.CustomerId is > 0)
-                {
-                    await RollbackCustomerPointsSafeAsync(customerClient, request.CustomerId.Value, order.OrderNumber, "Không đủ hàng trong kho");
-                }
-
-                var reason = invMessage ?? "Không đủ hàng trong kho để tạo đơn.";
-                await TryPersistFailedOrderAsync(order, reason);
-                return ApiResponse<OrderDto>.Fail(reason);
-            }
-
-            inventoryDeducted = true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Lỗi kết nối Inventory Service khi trừ kho cho đơn {OrderNumber}", order.OrderNumber);
-            if (pointsRedeemed && request.CustomerId is > 0)
-            {
-                await RollbackCustomerPointsSafeAsync(customerClient, request.CustomerId.Value, order.OrderNumber, "Lỗi kết nối kho");
-            }
-
-            await TryPersistFailedOrderAsync(order, "Lỗi kết nối Inventory Service khi trừ kho.");
-            return ApiResponse<OrderDto>.Fail("Lỗi kết nối đến Inventory Service khi kiểm tra tồn kho.");
-        }
 
         // BƯỚC 4: Hoàn tất đơn hàng và ghi nhận thanh toán
         try
@@ -512,6 +575,93 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         }
     }
 
+    private async Task<PromoCalculateResultTempDto> CalculatePromotionAsync(
+        HttpClient client,
+        string promoCode,
+        decimal orderTotal,
+        string? customerId,
+        CancellationToken cancellationToken)
+    {
+        using var response = await client.PostAsJsonAsync(
+            $"{PromotionServiceUrl}/api/promotions/calculate",
+            new
+            {
+                PromoCode = promoCode,
+                OrderTotal = orderTotal,
+                CustomerId = customerId
+            },
+            cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<ApiResponse<PromoCalculateResultTempDto>>(
+            cancellationToken);
+        if (!response.IsSuccessStatusCode || result is not { Success: true })
+        {
+            if ((int)response.StatusCode >= 500)
+            {
+                throw new HttpRequestException(
+                    $"Promotion Service trả về HTTP {(int)response.StatusCode} khi kiểm tra mã.");
+            }
+
+            return new PromoCalculateResultTempDto
+            {
+                IsValid = false,
+                Message = result?.Message ?? $"Mã khuyến mãi '{promoCode}' không hợp lệ."
+            };
+        }
+
+        return result.Data ?? throw new InvalidOperationException(
+            "Promotion Service không trả dữ liệu khi tính khuyến mãi.");
+    }
+
+    private async Task<(string PromoCode, decimal DiscountAmount)?> CalculateBestPromotionAsync(
+        HttpClient client,
+        decimal orderTotal,
+        string? customerId,
+        CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync(
+            $"{PromotionServiceUrl}/api/promotions?activeOnly=true",
+            cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Promotion Service trả về HTTP {(int)response.StatusCode} khi tải ưu đãi đang hoạt động.");
+        }
+
+        var promotions = await response.Content.ReadFromJsonAsync<ApiResponse<List<PromotionTempDto>>>(
+            cancellationToken);
+        if (promotions is not { Success: true, Data: not null })
+        {
+            throw new InvalidOperationException(
+                promotions?.Message ?? "Promotion Service trả về danh sách ưu đãi không hợp lệ.");
+        }
+
+        (string PromoCode, decimal DiscountAmount)? best = null;
+        foreach (var promotion in promotions.Data
+                     .Where(promotion => promotion.MinOrderAmount <= orderTotal)
+                     .OrderBy(promotion => promotion.Code, StringComparer.OrdinalIgnoreCase))
+        {
+            var calculated = await CalculatePromotionAsync(
+                client,
+                promotion.Code,
+                orderTotal,
+                customerId,
+                cancellationToken);
+            if (!calculated.IsValid || calculated.DiscountAmount <= 0)
+                continue;
+
+            if (best is null ||
+                calculated.DiscountAmount > best.Value.DiscountAmount ||
+                (calculated.DiscountAmount == best.Value.DiscountAmount &&
+                 string.Compare(promotion.Code, best.Value.PromoCode, StringComparison.OrdinalIgnoreCase) < 0))
+            {
+                best = (promotion.Code, calculated.DiscountAmount);
+            }
+        }
+
+        return best;
+    }
+
     private async Task<bool> TryPostCompensationAsync<T>(
         HttpClient client,
         string url,
@@ -542,6 +692,19 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             return false;
         }
     }
+
+    private Task<bool> RollbackInventorySafeAsync(HttpClient client, Order order, string reason) =>
+        TryPostCompensationAsync(
+            client,
+            $"{InventoryServiceUrl}/api/inventory/rollback",
+            new
+            {
+                OrderId = order.OrderNumber,
+                Items = order.Details.Select(detail => new { detail.ProductId, detail.Quantity }).ToList(),
+                Reason = reason
+            },
+            "rollback tồn kho sau lỗi xử lý đơn",
+            order.OrderNumber);
 
     private static string? NormalizePaymentMethod(string? method)
     {
@@ -661,6 +824,27 @@ public class PromoCalculateResultTempDto
 {
     public bool IsValid { get; set; }
     public decimal DiscountAmount { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
+public class PromotionTempDto
+{
+    public string Code { get; set; } = string.Empty;
+    public decimal MinOrderAmount { get; set; }
+}
+
+public class DeductStockTempDto
+{
+    public List<DeductStockAllocationTempDto> Allocations { get; set; } = new();
+}
+
+public class DeductStockAllocationTempDto
+{
+    public int ProductId { get; set; }
+    public int BatchId { get; set; }
+    public string BatchCode { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public int AppliedDiscountPercent { get; set; }
 }
 
 public class CustomerTempDto

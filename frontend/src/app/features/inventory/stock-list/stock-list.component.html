@@ -19,7 +19,22 @@
       </button>
     </div>
   </div>
+  <nav class="inv-tabs" aria-label="Quản lý tồn kho">
+    <button
+      type="button"
+      class="inv-tab"
+      [class.active]="activeTab() === 'stock'"
+      (click)="activeTab.set('stock')"
+    >Tồn kho</button>
+    <button
+      type="button"
+      class="inv-tab"
+      [class.active]="activeTab() === 'records'"
+      (click)="activeTab.set('records')"
+    >Biên bản hủy / Trả NCC</button>
+  </nav>
 
+  @if (activeTab() === 'stock') {
   <!-- Banner cảnh báo sắp hết hàng theo đúng bản React -->
   @if (alertCount() > 0) {
     <div class="inv-alert" role="status">
@@ -91,6 +106,17 @@
       <option value="out">Hết hàng</option>
       <option value="safe">Còn hàng</option>
     </select>
+    <select
+      class="bo-field inv-filter-select"
+      [ngModel]="expiryFilter()"
+      (ngModelChange)="onExpiryFilterChange($event)"
+      aria-label="Lọc theo hạn sử dụng"
+    >
+      <option value="all">Tất cả hạn sử dụng</option>
+      <option value="expiring">Sắp hết hạn (≤ 30 ngày)</option>
+      <option value="urgent">Cận date gấp (≤ 7 ngày)</option>
+      <option value="expired">Đã hết hạn</option>
+    </select>
   </div>
 
   <!-- Bảng tồn kho theo style bản React (.bo-table) -->
@@ -103,6 +129,7 @@
             <th>Mã vạch / SKU</th>
             <th>Tồn kho</th>
             <th>Tối thiểu</th>
+            <th>Hạn sử dụng gần nhất</th>
             <th>Trạng thái</th>
             <th>Cập nhật</th>
             <th class="num">Thao tác</th>
@@ -126,6 +153,19 @@
               <td class="qty-cell">{{ item.quantity }} {{ item.unit }}</td>
               <td>{{ item.minimum }} {{ item.unit }}</td>
               <td>
+                @if (item.nearestExpiryDate) {
+                  <div class="expiry-cell">
+                    <span>{{ item.nearestExpiryDate | date: 'dd/MM/yyyy' }}</span>
+                    <span
+                      class="expiry-badge"
+                      [ngClass]="'expiry-' + (item.expiryStatus ?? 'unknown').toLowerCase()"
+                    >{{ expiryLabel(item.expiryStatus) }}</span>
+                  </div>
+                } @else {
+                  <span class="date-cell">Chưa có lô</span>
+                }
+              </td>
+              <td>
                 @if (item.quantity === 0) {
                   <app-badge variant="danger">Hết hàng</app-badge>
                 } @else if (item.quantity <= item.minimum) {
@@ -137,6 +177,9 @@
               <td class="date-cell">{{ item.updatedAt }}</td>
               <td class="num">
                 <div class="row-actions">
+                  <button type="button" class="bo-btn-secondary btn-sm" (click)="openBatches(item)">
+                    Xem lô
+                  </button>
                   <button type="button" class="bo-btn-secondary btn-sm" (click)="openAdjust(item)">
                     Điều chỉnh
                   </button>
@@ -179,6 +222,79 @@
     >
       <button type="button" class="bo-btn-secondary" (click)="clearFilters()">Xóa bộ lọc</button>
     </app-empty-state>
+  }
+  } @else {
+    <section class="records-panel">
+      <div class="records-heading">
+        <div>
+          <h2>Biên bản hủy hàng / Trả nhà cung cấp</h2>
+          <p>Biên bản chỉ cập nhật tồn kho và ghi nhận thất thoát sau khi Admin duyệt.</p>
+        </div>
+      </div>
+      @if (visibleDisposalRecords().length > 0) {
+        <div class="bo-table-wrap">
+          <table class="bo-table inv-table records-table">
+            <thead>
+              <tr>
+                <th>Mã phiếu</th>
+                <th>Loại</th>
+                <th>Mã lô</th>
+                <th>Số lượng</th>
+                <th>Giá vốn</th>
+                <th>Tiền thất thoát</th>
+                <th>Lý do</th>
+                <th>Người lập</th>
+                <th>Trạng thái</th>
+                <th class="num">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (record of visibleDisposalRecords(); track record.id) {
+                <tr>
+                  <td><strong>{{ record.recordCode }}</strong></td>
+                  <td>{{ recordTypeLabel(record.type) }}</td>
+                  <td>{{ record.batchCode }}</td>
+                  <td>{{ record.quantity }}</td>
+                  <td>{{ record.costPrice | number: '1.0-0' }} VNĐ</td>
+                  <td class="loss-cell">{{ record.lossAmount | number: '1.0-0' }} VNĐ</td>
+                  <td class="reason-cell">{{ record.reason }}</td>
+                  <td>{{ record.createdBy }}</td>
+                  <td>
+                    <span
+                      class="record-status"
+                      [class.record-approved]="record.status === 'APPROVED'"
+                      [class.record-pending]="record.status === 'PENDING'"
+                    >{{ recordStatusLabel(record.status) }}</span>
+                  </td>
+                  <td class="num">
+                    <div class="row-actions">
+                      @if (isAdmin() && record.status === 'PENDING') {
+                        <button
+                          type="button"
+                          class="bo-btn-primary btn-sm"
+                          (click)="approveDisposalRecord(record)"
+                        >Duyệt</button>
+                      }
+                      <button
+                        type="button"
+                        class="bo-btn-secondary btn-sm"
+                        (click)="printDisposalRecord(record)"
+                      >In biên bản</button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <app-empty-state
+          icon="receipt"
+          title="Chưa có biên bản hủy / trả NCC"
+          description="Các biên bản mới sẽ xuất hiện tại đây và chờ Admin duyệt."
+        />
+      }
+    </section>
   }
 </div>
 
@@ -233,6 +349,26 @@
   </form>
 </app-modal>
 
+@if (printRecordId() !== null) {
+  @for (record of disposalRecords(); track record.id) {
+    @if (record.id === printRecordId()) {
+      <article class="print-document">
+        <h1>BIÊN BẢN {{ recordTypeLabel(record.type) | uppercase }} HÀNG</h1>
+        <p><strong>Mã biên bản:</strong> {{ record.recordCode }}</p>
+        <p><strong>Mã lô:</strong> {{ record.batchCode }}</p>
+        <p><strong>Số lượng:</strong> {{ record.quantity }}</p>
+        <p><strong>Giá vốn:</strong> {{ record.costPrice | number: '1.0-0' }} VNĐ</p>
+        <p><strong>Thất thoát:</strong> {{ record.lossAmount | number: '1.0-0' }} VNĐ</p>
+        <p><strong>Lý do:</strong> {{ record.reason }}</p>
+        <p><strong>Người lập:</strong> {{ record.createdBy }}</p>
+        <p><strong>Người duyệt:</strong> {{ record.approvedBy || 'Chưa duyệt' }}</p>
+        <p><strong>Ngày lập:</strong> {{ record.createdAt | date: 'dd/MM/yyyy HH:mm' }}</p>
+        <p><strong>Trạng thái:</strong> {{ recordStatusLabel(record.status) }}</p>
+      </article>
+    }
+  }
+}
+
 <!-- Modal tạo phiếu nhập hàng -->
 <app-modal
   [open]="receiptOpen()"
@@ -272,6 +408,61 @@
       />
     </label>
     <label class="form-label">
+      Số lô (không bắt buộc — để trống tự sinh)
+      <input
+        name="batchCode"
+        class="bo-field"
+        [ngModel]="batchCode()"
+        (ngModelChange)="batchCode.set($event)"
+        maxlength="80"
+        placeholder="LO-20261223-001"
+      />
+    </label>
+    <div class="form-grid-2">
+      <label class="form-label">
+        Ngày sản xuất
+        <input
+          name="manufactureDate"
+          type="date"
+          class="bo-field"
+          [max]="today"
+          [ngModel]="manufactureDate()"
+          (ngModelChange)="manufactureDate.set($event)"
+        />
+      </label>
+      <label class="form-label">
+        Hạn sử dụng *
+        <input
+          name="expiryDate"
+          type="date"
+          class="bo-field"
+          [min]="manufactureDate() || undefined"
+          [ngModel]="expiryDate()"
+          (ngModelChange)="expiryDate.set($event)"
+          required
+        />
+      </label>
+    </div>
+    @if (manufactureDate() && manufactureDate() > today) {
+      <p class="form-error">Ngày sản xuất không được lớn hơn hôm nay.</p>
+    }
+    @if (manufactureDate() && expiryDate() && expiryDate() <= manufactureDate()) {
+      <p class="form-error">Hạn sử dụng phải sau ngày sản xuất.</p>
+    }
+    <label class="form-label">
+      Giá vốn nhập (VNĐ) *
+      <input
+        name="importCostPrice"
+        type="number"
+        min="0"
+        step="1"
+        class="bo-field"
+        [ngModel]="importCostPrice()"
+        (ngModelChange)="importCostPrice.set($event)"
+        required
+      />
+    </label>
+    <label class="form-label">
       Nhà cung cấp
       <input
         name="supplier"
@@ -294,11 +485,78 @@
     </label>
     <div class="form-actions">
       <button type="button" class="bo-btn-secondary" (click)="receiptOpen.set(false)">Hủy</button>
-      <button type="submit" class="bo-btn-primary" [disabled]="receiptForm.invalid || !selectedProductId()">
+      <button
+        type="submit"
+        class="bo-btn-primary"
+        [disabled]="receiptForm.invalid || !selectedProductId() ||
+          (manufactureDate() && manufactureDate() > today) ||
+          (manufactureDate() && expiryDate() && expiryDate() <= manufactureDate())"
+      >
         {{ urgentReceipt() ? 'Xác nhận nhập khẩn cấp' : 'Lưu phiếu nhập' }}
       </button>
     </div>
   </form>
+</app-modal>
+
+<!-- Modal chi tiết và xử lý lô hàng -->
+<app-modal
+  [open]="batchModalOpen()"
+  [title]="'Lô hàng — ' + batchProductName()"
+  [maxWidth]="760"
+  (closed)="batchModalOpen.set(false)"
+>
+  <div class="batch-list">
+    @if (batchesForSelectedProduct().length > 0) {
+      @if (hasExpiredBatches()) {
+        <label class="form-label">
+          Lý do tiêu hủy
+          <input
+            class="bo-field"
+            [ngModel]="disposalReason()"
+            (ngModelChange)="disposalReason.set($event)"
+            required
+          />
+        </label>
+      }
+      @for (batch of batchesForSelectedProduct(); track batch.id) {
+        <article class="batch-card">
+          <div class="batch-info">
+            <strong>{{ batch.batchCode }}</strong>
+            <span>Ngày SX: {{ batch.manufactureDate ? (batch.manufactureDate | date: 'dd/MM/yyyy') : '—' }}</span>
+            <span>Hạn SD: {{ batch.expiryDate ? (batch.expiryDate | date: 'dd/MM/yyyy') : 'Không có hạn' }}</span>
+            <span>Còn {{ batch.remainingQuantity }} / {{ batch.initialQuantity }}</span>
+            <span>Giá vốn: {{ batch.costPrice | number: '1.0-0' }} VNĐ</span>
+            <span>Nhà cung cấp: {{ batch.supplier || '—' }}</span>
+            <span
+              class="expiry-badge"
+              [ngClass]="'expiry-' + batch.status.toLowerCase()"
+            >{{ expiryLabel(batch.status) }}</span>
+          </div>
+          @if (batch.status === 'EXPIRED' && batch.remainingQuantity > 0) {
+            <div class="batch-actions">
+              <button
+                type="button"
+                class="bo-btn-secondary btn-sm batch-dispose"
+                [disabled]="batchActionLoading() !== null || !disposalReason().trim()"
+                (click)="processBatchAction(batch, 'dispose')"
+              >Tiêu hủy</button>
+              <button
+                type="button"
+                class="bo-btn-secondary btn-sm"
+                [disabled]="batchActionLoading() !== null"
+                (click)="processBatchAction(batch, 'return')"
+              >Trả NCC</button>
+            </div>
+          }
+        </article>
+      }
+    } @else {
+      <p class="form-hint">Sản phẩm chưa có lô hàng được ghi nhận.</p>
+    }
+    <div class="form-actions">
+      <button type="button" class="bo-btn-secondary" (click)="batchModalOpen.set(false)">Đóng</button>
+    </div>
+  </div>
 </app-modal>
 
 <!-- Modal thêm / sửa sản phẩm kho -->
@@ -336,13 +594,28 @@
       </label>
       <label class="form-label">
         Danh mục
-        <input
-          name="pCategory"
-          class="bo-field"
-          [ngModel]="productForm().category"
-          (ngModelChange)="updateProductField('category', $event)"
-          placeholder="Đồ uống, Trái cây..."
-        />
+        @if (isDemoMode) {
+          <input
+            name="pCategory"
+            class="bo-field"
+            [ngModel]="productForm().category"
+            (ngModelChange)="updateProductField('category', $event)"
+            placeholder="Đồ uống, Trái cây..."
+          />
+        } @else {
+          <select
+            name="pCategory"
+            class="bo-field"
+            [ngModel]="productForm().category"
+            (ngModelChange)="updateProductField('category', $event)"
+            [disabled]="productCategories().length === 0"
+            required
+          >
+            @for (category of productCategories(); track category.id) {
+              <option [value]="category.name">{{ category.name }}</option>
+            }
+          </select>
+        }
       </label>
     </div>
     <div class="form-grid-2">
@@ -369,6 +642,53 @@
         />
       </label>
     </div>
+    <label class="form-label">
+      Số lô ban đầu (không bắt buộc — để trống tự sinh)
+      <input
+        name="pBatchCode"
+        class="bo-field"
+        [ngModel]="productForm().batchCode"
+        (ngModelChange)="updateProductField('batchCode', $event)"
+        maxlength="80"
+        placeholder="LO-20261223-001"
+      />
+    </label>
+    <div class="form-grid-2">
+      <label class="form-label">
+        Ngày sản xuất
+        <input
+          name="pManufactureDate"
+          type="date"
+          class="bo-field"
+          [max]="today"
+          [ngModel]="productForm().manufactureDate"
+          (ngModelChange)="updateProductField('manufactureDate', $event)"
+        />
+      </label>
+      <label class="form-label">
+        Hạn sử dụng {{ requiresInitialBatch() ? '*' : '(không bắt buộc khi tồn kho ban đầu = 0)' }}
+        <input
+          name="pExpiryDate"
+          type="date"
+          class="bo-field"
+          [min]="productForm().manufactureDate || undefined"
+          [ngModel]="productForm().expiryDate"
+          (ngModelChange)="updateProductField('expiryDate', $event)"
+          [required]="requiresInitialBatch()"
+        />
+      </label>
+    </div>
+    @if (requiresInitialBatch() && productForm().manufactureDate && productForm().manufactureDate > today) {
+      <p class="form-error">Ngày sản xuất không được lớn hơn hôm nay.</p>
+    }
+    @if (
+      requiresInitialBatch() &&
+      productForm().manufactureDate &&
+      productForm().expiryDate &&
+      productForm().expiryDate <= productForm().manufactureDate
+    ) {
+      <p class="form-error">Hạn sử dụng phải sau ngày sản xuất.</p>
+    }
     <div class="form-grid-2">
       <label class="form-label">
         Giá nhập (VNĐ)

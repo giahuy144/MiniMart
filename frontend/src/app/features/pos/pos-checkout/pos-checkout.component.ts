@@ -1,7 +1,7 @@
-import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Subject, debounceTime, takeUntil } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
 import { CartService, StoreProduct } from '../../../core/services/cart.service';
 import {
   PosProductSummary,
@@ -24,10 +24,14 @@ import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../.
 import { PromotionApiService } from '../../../core/services/promotion-api.service';
 import { OrderApiDto, OrderApiService, OrderPaymentMethod } from '../../../core/services/order-api.service';
 import { CatalogFacadeService, CatalogItem, InventoryStockStatus } from '../../../core/services/catalog-facade.service';
+import { InventoryApiService, StockBatchApiDto } from '../../../core/services/inventory-api.service';
 
 interface PosCatalogProduct extends DemoCatalogProduct {
   stockQuantity?: number;
   stockStatus: InventoryStockStatus;
+  discountPercent?: number;
+  discountQuantity?: number;
+  discountPrice?: number;
 }
 
 interface DemoMember {
@@ -64,6 +68,8 @@ interface PosReceipt {
   subtotal: number;
   discount: number;
   total: number;
+  promotionCode?: string;
+  notes?: string;
   cashGiven: number | null;
   change: number;
   items: Array<{ id: string; name: string; quantity: number; price: number }>;
@@ -110,6 +116,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('customerPhoneInput') customerPhoneInput?: ElementRef<HTMLInputElement>;
 
   private readonly scanService = inject(PosScanService);
+  private readonly inventoryApi = inject(InventoryApiService);
 
   readonly isDemoMode = environment.demoMode;
   readonly isLoadingCatalog = signal(false);
@@ -119,6 +126,15 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       ? DEMO_CATALOG_PRODUCTS.map((p) => ({ ...p, stockQuantity: 99, stockStatus: 'IN_STOCK' as const }))
       : [],
   );
+  readonly stockBatches = signal<StockBatchApiDto[]>([]);
+  readonly automaticPromoDiscount = signal(0);
+  readonly automaticPromoCode = signal('');
+  readonly automaticPromoLoading = signal(false);
+  readonly automaticPromoError = signal('');
+  readonly cartHasBatchOffers = computed(() => {
+    const offersById = new Map(this.catalog().map((product) => [product.id, product.discountQuantity ?? 0]));
+    return this.cart.posItems().some((item) => (offersById.get(item.id) ?? 0) > 0);
+  });
   readonly quickShelf = TOP_SELLING_PRODUCTS.slice(0, 6);
   readonly scanning = signal(false);
   readonly showCamera = signal(false);
@@ -223,14 +239,17 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     const promo = this.appliedPromotion();
     const apiDiscount = this.apiPromoDiscount();
     let promoDiscount = 0;
-    if (!this.isDemoMode && apiDiscount !== null) {
-      promoDiscount = apiDiscount;
+    if (!this.isDemoMode) {
+      promoDiscount = this.appliedPromoCode()
+        ? apiDiscount ?? 0
+        : this.automaticPromoDiscount();
     } else if (promo && subtotal >= promo.minimum) {
       promoDiscount = promo.type === 'percent' ? Math.round((subtotal * promo.value) / 100) : promo.value;
     } else if (this.promoEnabled()) {
       promoDiscount = Math.round(subtotal * 0.05);
     }
-    return Math.min(subtotal, memberDiscount + promoDiscount);
+    const batchDiscount = this.isDemoMode ? 0 : this.estimateBatchDiscount();
+    return Math.min(subtotal, memberDiscount + batchDiscount + promoDiscount);
   });
 
   readonly grandTotal = computed(() => Math.max(0, this.cart.posSubtotal() - this.discountAmount()));
@@ -238,6 +257,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private readonly searchTerms = new Subject<string>();
+  private readonly promoPreviewTerms = new Subject<{ orderTotal: number; hasManualCode: boolean }>();
   private readonly destroy$ = new Subject<void>();
   private scannerBuffer = '';
   private scannerLastKeyAt = 0;
@@ -254,6 +274,83 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     private readonly catalogFacade: CatalogFacadeService,
   ) {
     if (!this.isDemoMode) {
+      this.promoPreviewTerms
+        .pipe(
+          debounceTime(180),
+          distinctUntilChanged((previous, current) =>
+            previous.orderTotal === current.orderTotal &&
+            previous.hasManualCode === current.hasManualCode,
+          ),
+          switchMap(({ orderTotal, hasManualCode }) => {
+            this.automaticPromoLoading.set(false);
+            this.automaticPromoError.set('');
+            this.automaticPromoCode.set('');
+            this.automaticPromoDiscount.set(0);
+            if (hasManualCode || orderTotal <= 0) return of({ promoCode: '', discountAmount: 0 });
+
+            this.automaticPromoLoading.set(true);
+            return this.promotionApi.getPromotions(true).pipe(
+              switchMap((response) => {
+                if (!response.success || !response.data) {
+                  throw new Error(response.message || 'Không thể tải danh sách khuyến mãi.');
+                }
+
+                const eligible = response.data.filter(
+                  (promotion) => promotion.minOrderAmount <= orderTotal,
+                );
+                if (eligible.length === 0) return of({ promoCode: '', discountAmount: 0 });
+
+                return forkJoin(eligible.map((promotion) =>
+                  this.promotionApi.calculate({
+                    promoCode: promotion.code,
+                    orderTotal,
+                  }).pipe(
+                    map((result) => result.success && result.data?.isValid
+                      ? { promoCode: promotion.code, discountAmount: result.data.discountAmount }
+                      : null),
+                    catchError((error) => {
+                      this.automaticPromoError.set(
+                        error?.error?.message || 'Không thể kiểm tra một số khuyến mãi.',
+                      );
+                      return of(null);
+                    }),
+                  ),
+                )).pipe(
+                  map((results) => results
+                    .filter((result): result is { promoCode: string; discountAmount: number } =>
+                      result !== null && result.discountAmount > 0,
+                    )
+                    .sort((a, b) =>
+                      b.discountAmount - a.discountAmount ||
+                      a.promoCode.localeCompare(b.promoCode, 'vi'),
+                    )[0] ?? { promoCode: '', discountAmount: 0 }),
+                );
+              }),
+              catchError((error) => {
+                this.automaticPromoError.set(
+                  error?.error?.message || error?.message || 'Không thể kiểm tra khuyến mãi tự động.',
+                );
+                return of({ promoCode: '', discountAmount: 0 });
+              }),
+            );
+          }),
+          takeUntil(this.destroy$),
+        )
+        .subscribe((preview) => {
+          this.automaticPromoLoading.set(false);
+          this.automaticPromoCode.set(preview.promoCode);
+          this.automaticPromoDiscount.set(preview.discountAmount);
+        });
+
+      effect(() => {
+        const subtotal = this.cart.posSubtotal();
+        const batchDiscount = this.estimateBatchDiscount();
+        this.promoPreviewTerms.next({
+          orderTotal: Math.max(0, subtotal - batchDiscount),
+          hasManualCode: !!this.appliedPromoCode().trim(),
+        });
+      });
+
       this.loadCatalogFromApi();
       this.loadMembersFromApi();
     }
@@ -298,6 +395,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
           .filter((p) => !p.missingInProduct && (!p.status || p.status.toLowerCase() === 'active'))
           .map((p) => this.mapCatalogItem(p));
         this.catalog.set(mapped);
+        this.loadExpiryOffers();
         this.isLoadingCatalog.set(false);
         const facadeErr = this.catalogFacade.error();
         if (facadeErr) {
@@ -312,6 +410,84 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
         this.toast.show(msg, 'danger');
       },
     });
+  }
+
+  private loadExpiryOffers(): void {
+    forkJoin({
+      expiring: this.inventoryApi.getExpiringBatches(30),
+      batches: this.inventoryApi.getBatches(),
+    }).subscribe({
+      next: ({ expiring, batches }) => {
+        if (!expiring.success || !expiring.data || !batches.success || !batches.data) {
+          this.toast.show(
+            expiring.message || batches.message || 'Không thể tải ưu đãi cận date từ kho.',
+            'warning',
+          );
+          return;
+        }
+
+        this.stockBatches.set(batches.data);
+        const batchesByProduct = new Map<number, StockBatchApiDto[]>();
+        for (const batch of expiring.data) {
+          if (batch.remainingQuantity <= 0) continue;
+          const batches = batchesByProduct.get(batch.productId) ?? [];
+          batches.push(batch);
+          batchesByProduct.set(batch.productId, batches);
+        }
+
+        this.catalog.update((products) => products.map((product) => {
+          const batches = batchesByProduct.get(Number(product.id)) ?? [];
+          if (batches.length === 0) return product;
+          const highestDiscount = Math.max(...batches.map((batch) => batch.discountPercent));
+          const discountedBatches = batches.filter((batch) => batch.discountPercent === highestDiscount);
+          return {
+            ...product,
+            discountPercent: highestDiscount,
+            discountQuantity: discountedBatches.reduce((total, batch) => total + batch.remainingQuantity, 0),
+            discountPrice: Math.round(product.price * (100 - highestDiscount) / 100),
+          };
+        }));
+      },
+      error: () => this.toast.show('Không thể tải ưu đãi cận date từ kho.', 'warning'),
+    });
+  }
+
+  private estimateBatchDiscount(): number {
+    const batchesByProduct = new Map<number, StockBatchApiDto[]>();
+    for (const batch of this.stockBatches()) {
+      if (
+        batch.remainingQuantity <= 0 ||
+        batch.status === 'EXPIRED' ||
+        batch.status === 'RETURNED_TO_SUPPLIER' ||
+        batch.status === 'DISPOSED'
+      ) {
+        continue;
+      }
+      const batches = batchesByProduct.get(batch.productId) ?? [];
+      batches.push(batch);
+      batchesByProduct.set(batch.productId, batches);
+    }
+
+    let totalDiscount = 0;
+    for (const item of this.cart.posItems()) {
+      let remainingQuantity = item.quantity;
+      const batches = (batchesByProduct.get(Number(item.id)) ?? []).sort((a, b) =>
+        (a.expiryDate ?? '9999-12-31').localeCompare(b.expiryDate ?? '9999-12-31') ||
+        a.receivedAt.localeCompare(b.receivedAt) ||
+        a.id - b.id,
+      );
+      for (const batch of batches) {
+        const quantity = Math.min(remainingQuantity, batch.remainingQuantity);
+        if (quantity <= 0) continue;
+        totalDiscount += Math.round(
+          item.price * quantity * batch.discountPercent / 100,
+        );
+        remainingQuantity -= quantity;
+        if (remainingQuantity === 0) break;
+      }
+    }
+
+    return totalDiscount;
   }
 
   private mapCatalogItem(p: CatalogItem): PosCatalogProduct {
@@ -640,6 +816,11 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       this.appliedPromotion.set(null);
       this.apiPromoDiscount.set(null);
       this.appliedPromoCode.set('');
+      if (!this.isDemoMode) {
+        this.promoEnabled.set(false);
+        this.showNotice('info', 'Mã khuyến mãi hợp lệ sẽ tự động được áp dụng khi thanh toán.');
+        return;
+      }
       this.togglePromo();
       return;
     }
@@ -979,6 +1160,8 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       subtotal: dto.subTotal,
       discount: dto.discountAmount,
       total: dto.totalAmount,
+      promotionCode: dto.promotionCode || undefined,
+      notes: dto.notes || undefined,
       cashGiven: given,
       change: method === 'cash' ? Math.max(0, (given ?? 0) - dto.totalAmount) : 0,
       items: (dto.details ?? []).map((d) => ({

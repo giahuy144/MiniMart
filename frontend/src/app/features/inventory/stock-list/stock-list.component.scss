@@ -9,6 +9,12 @@
 }
 .inv-subtitle { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); }
 .inv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.inv-tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color); }
+.inv-tab {
+  padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.inv-tab.active { border-bottom-color: var(--color-primary); color: var(--color-primary); font-weight: 600; }
 
 .inv-alert {
   display: flex; align-items: center; gap: 12px; margin-bottom: 20px; padding: 12px 16px;
@@ -40,8 +46,16 @@ table.inv-table th:last-child, table.inv-table td:last-child { padding-right: 16
 .prod-name { display: block; font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--text-primary); white-space: normal; }
 .qty-cell { font-weight: 600; font-variant-numeric: tabular-nums; }
 .date-cell { font-size: 12px; color: var(--text-secondary); }
+.expiry-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; white-space: nowrap; }
+.expiry-badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.expiry-normal { color: #26734d; background: #e8f5ed; }
+.expiry-near_expiry_20 { color: #94620b; background: #fff3d4; }
+.expiry-near_expiry_50 { color: #ae3434; background: #fde9e8; }
+.expiry-expired { color: #fff; background: #4a4a4a; }
+.expiry-returned_to_supplier, .expiry-disposed, .expiry-unknown { color: #60656d; background: #eceef0; }
 
 .row-actions { display: inline-flex; align-items: center; gap: 6px; }
+.row-actions { flex-wrap: wrap; }
 .btn-sm { min-height: 36px; padding: 0 12px; font-size: 12px; }
 .btn-urgent { color: var(--bo-danger, #b84343); border-color: #f3c4c4; }
 .btn-sm-icon { width: 36px; height: 36px; color: var(--text-secondary); }
@@ -55,10 +69,35 @@ table.inv-table th:last-child, table.inv-table td:last-child { padding-right: 16
 .form-hint { margin: 0; font-size: 13px; color: var(--text-secondary); }
 .form-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--bo-danger-soft, #fcecec); color: var(--bo-danger, #b84343); font-size: 13px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.batch-list { display: flex; flex-direction: column; gap: 12px; max-height: 65vh; overflow-y: auto; }
+.batch-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--border-subtle, #e5e7eb); border-radius: 10px; background: var(--surface-primary, #fff); }
+.batch-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 12px; color: var(--text-secondary); }
+.batch-info strong { color: var(--text-primary); font-size: 13px; }
+.batch-actions { display: flex; flex-shrink: 0; gap: 8px; }
+.batch-dispose { color: var(--bo-danger, #b84343); border-color: #f3c4c4; }
+.records-panel { min-width: 0; }
+.records-heading { margin-bottom: 16px; }
+.records-heading h2 { margin: 0; color: var(--text-primary); font-size: 18px; font-weight: 600; }
+.records-heading p { margin: 5px 0 0; color: var(--text-secondary); font-size: 13px; }
+.records-table { min-width: 1120px; }
+.records-table .reason-cell { min-width: 180px; max-width: 260px; white-space: normal; }
+.records-table .loss-cell { color: var(--bo-danger, #b84343); font-weight: 600; white-space: nowrap; }
+.record-status { display: inline-flex; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.record-pending { color: #94620b; background: #fff3d4; }
+.record-approved { color: #26734d; background: #e8f5ed; }
+.print-document { display: none; }
 
 @media (max-width: 1279px) { .inv-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 639px) {
   .inv-kpi-grid { grid-template-columns: 1fr; }
   .form-grid-2 { grid-template-columns: 1fr; }
   .inv-search-wrap { max-width: none; }
+  .batch-card { align-items: flex-start; flex-direction: column; }
+}
+
+@media print {
+  :host > :not(.print-document) { display: none !important; }
+  .print-document { display: block; padding: 24px; color: #111; font: 14px/1.5 Arial, sans-serif; }
+  .print-document h1 { margin: 0 0 24px; text-align: center; font-size: 20px; }
+  .print-document p { margin: 10px 0; }
 }

@@ -13,6 +13,7 @@ import { BackofficeDataService } from '../../../core/services/backoffice-data.se
 import { HttpClient } from '@angular/common/http';
 import { OrderApiService, mapPaymentMethodLabel } from '../../../core/services/order-api.service';
 import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
+import { HttpParams } from '@angular/common/http';
 
 type ReportRange = 'today' | '7d' | '30d';
 
@@ -36,6 +37,12 @@ interface RecentOrderRow {
   method: string;
   status: 'Hoàn thành' | 'Đang giao';
   total: number;
+}
+
+interface RevenueSummary {
+  totalRevenue: number;
+  disposalLossAmount: number | null;
+  estimatedProfit: number | null;
 }
 
 const FIXED_SERIES: Record<ReportRange, RevenuePoint[]> = {
@@ -143,6 +150,9 @@ export class DashboardComponent {
   readonly apiRecentOrders = signal<RecentOrderRow[]>([]);
   readonly recentOrdersLoading = signal(false);
   readonly recentOrdersError = signal('');
+  readonly revenueSummary = signal<RevenueSummary | null>(null);
+  readonly revenueSummaryLoading = signal(false);
+  readonly revenueSummaryError = signal('');
 
   constructor(
     private readonly toast: ToastService,
@@ -155,7 +165,60 @@ export class DashboardComponent {
       this.loadRecentOrders();
       this.loadLowStockAlerts();
       this.loadBestSelling();
+      this.loadRevenueSummary();
     }
+  }
+
+  setRange(range: ReportRange): void {
+    this.range.set(range);
+    if (!environment.demoMode) this.loadRevenueSummary();
+  }
+
+  private loadRevenueSummary(): void {
+    const now = new Date();
+    const from = new Date(now);
+    from.setHours(0, 0, 0, 0);
+    const days = this.range() === 'today' ? 0 : this.range() === '7d' ? 6 : 29;
+    from.setDate(from.getDate() - days);
+    const to = new Date(now);
+    to.setHours(23, 59, 59, 999);
+    const params = new HttpParams()
+      .set('fromDate', from.toISOString())
+      .set('toDate', to.toISOString());
+
+    this.revenueSummaryLoading.set(true);
+    this.revenueSummaryError.set('');
+    this.http
+      .get<{
+        success: boolean;
+        message?: string;
+        data: { data: RevenueSummary } | null;
+      }>(`${environment.apiUrl}/api/reports/revenue`, { params })
+      .subscribe({
+        next: (response) => {
+          const summary = response?.success ? response.data?.data : null;
+          if (!summary) {
+            this.revenueSummary.set(null);
+            this.revenueSummaryError.set(response?.message || 'Báo cáo doanh thu không có dữ liệu hợp lệ.');
+          } else {
+            this.revenueSummary.set(summary);
+          }
+          this.revenueSummaryLoading.set(false);
+        },
+        error: (error) => {
+          this.revenueSummary.set(null);
+          this.revenueSummaryLoading.set(false);
+          this.revenueSummaryError.set(
+            error?.error?.message || 'Không thể tải doanh thu và thất thoát từ ReportService.',
+          );
+        },
+      });
+  }
+
+  formatReportMoney(value: number | null | undefined): string {
+    return value === null || value === undefined
+      ? 'Chưa có dữ liệu'
+      : `${new Intl.NumberFormat('vi-VN').format(value)}₫`;
   }
 
   private loadLowStockAlerts(): void {
@@ -251,7 +314,19 @@ export class DashboardComponent {
     return this.recentOrders;
   });
 
-  readonly kpis = computed(() => FIXED_KPI[this.range()]);
+  readonly kpis = computed(() => {
+    const items = FIXED_KPI[this.range()];
+    if (environment.demoMode) return items;
+    const summary = this.revenueSummary();
+    return items.map((item, index) => index === 0
+      ? {
+          ...item,
+          value: summary
+            ? this.formatReportMoney(summary.totalRevenue)
+            : this.revenueSummaryLoading() ? 'Đang tải…' : '—',
+        }
+      : item);
+  });
   readonly revenueSeries = computed(() => FIXED_SERIES[this.range()]);
   readonly paymentSplit = computed(() => FIXED_PAYMENT_SPLIT[this.range()]);
 

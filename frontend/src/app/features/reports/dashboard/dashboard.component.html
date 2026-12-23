@@ -12,9 +12,9 @@
 
     <div class="dash-actions">
       <div class="range-tabs" role="group" aria-label="Chọn khoảng thời gian">
-        <button type="button" class="range-btn" [class.active]="range() === 'today'" (click)="range.set('today')">Hôm nay</button>
-        <button type="button" class="range-btn" [class.active]="range() === '7d'" (click)="range.set('7d')">7 ngày</button>
-        <button type="button" class="range-btn" [class.active]="range() === '30d'" (click)="range.set('30d')">30 ngày</button>
+        <button type="button" class="range-btn" [class.active]="range() === 'today'" (click)="setRange('today')">Hôm nay</button>
+        <button type="button" class="range-btn" [class.active]="range() === '7d'" (click)="setRange('7d')">7 ngày</button>
+        <button type="button" class="range-btn" [class.active]="range() === '30d'" (click)="setRange('30d')">30 ngày</button>
       </div>
       <button type="button" class="bo-btn-secondary" (click)="exportCsv()">
         <app-icon name="download" [size]="16" />
@@ -50,6 +50,32 @@
         </article>
       }
     </div>
+    @if (!isDemoMode) {
+      @if (revenueSummaryError()) {
+        <div class="revenue-report-error" role="alert">
+          <span>{{ revenueSummaryError() }}</span>
+          <button type="button" class="bo-btn-secondary" (click)="setRange(range())">Thử lại</button>
+        </div>
+      }
+      <div class="financial-kpi-grid">
+        <article class="bo-panel kpi-card financial-kpi-card disposal-loss-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Thất thoát hàng hủy</span>
+            <app-icon class="kpi-icon" name="alert" [size]="20" />
+          </div>
+          <strong class="kpi-val">{{ formatReportMoney(revenueSummary()?.disposalLossAmount) }}</strong>
+          <p class="kpi-trend negative">Chỉ tính biên bản tiêu hủy đã duyệt; không cộng vào doanh thu.</p>
+        </article>
+        <article class="bo-panel kpi-card financial-kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Lợi nhuận gộp</span>
+            <app-icon class="kpi-icon" name="cash" [size]="20" />
+          </div>
+          <strong class="kpi-val">{{ formatReportMoney(revenueSummary()?.estimatedProfit) }}</strong>
+          <p class="kpi-trend">Doanh thu thực thu − giá vốn đã bán − thất thoát hàng hủy.</p>
+        </article>
+      </div>
+    }
 
     <!-- Hàng 2: ĐÚNG bố cục bản React (1.6fr / 1fr) — Doanh thu trái + Cần bổ sung hàng phải -->
     <div class="chart-grid">

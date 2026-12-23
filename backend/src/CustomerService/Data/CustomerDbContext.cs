@@ -9,6 +9,7 @@ public class CustomerDbContext : DbContext
 
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<PointHistory> PointHistories => Set<PointHistory>();
+    public DbSet<CustomerNotification> CustomerNotifications => Set<CustomerNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -35,6 +36,19 @@ public class CustomerDbContext : DbContext
             entity.HasIndex(e => new { e.CustomerId, e.ReferenceId, e.TransactionType }).IsUnique();
             entity.Property(e => e.TransactionType).HasMaxLength(30).IsRequired();
             entity.Property(e => e.ReferenceId).HasMaxLength(50);
+        });
+
+        modelBuilder.Entity<CustomerNotification>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.CustomerId, e.BatchId }).IsUnique();
+            entity.HasIndex(e => new { e.CustomerId, e.CreatedAt });
+            entity.Property(e => e.BatchCode).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.ExpiryDate).HasColumnType("datetime(6)");
+            entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Message).HasMaxLength(1000).IsRequired();
+            entity.Property(e => e.CreatedAt).HasColumnType("datetime(6)");
         });
 
         // Seed initial customer corresponding to seed user customer in AuthService

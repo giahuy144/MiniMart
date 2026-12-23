@@ -8,6 +8,9 @@ public class InventoryDbContext : DbContext
     public InventoryDbContext(DbContextOptions<InventoryDbContext> options) : base(options) { }
 
     public DbSet<Stock> Stocks => Set<Stock>();
+    public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+    public DbSet<StockBatch> StockBatches => Set<StockBatch>();
+    public DbSet<DisposalRecord> DisposalRecords => Set<DisposalRecord>();
     public DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
     public DbSet<ImportReceiptDetail> ImportReceiptDetails => Set<ImportReceiptDetail>();
     public DbSet<StockTransaction> StockTransactions => Set<StockTransaction>();
@@ -22,6 +25,25 @@ public class InventoryDbContext : DbContext
             entity.HasIndex(e => e.ProductId).IsUnique();
             entity.Property(e => e.Barcode).HasMaxLength(50);
             entity.Property(e => e.ProductName).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<InventoryItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.ProductId).IsUnique();
+            entity.Property(e => e.TotalQuantity).IsRequired();
+            entity.Property(e => e.MinStockLevel).IsRequired();
+        });
+
+        modelBuilder.Entity<StockBatch>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.ProductId, e.ExpiryDate });
+            entity.HasIndex(e => e.BatchCode).IsUnique();
+            entity.Property(e => e.BatchCode).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.CostPrice).HasPrecision(18, 2);
+            entity.Property(e => e.Supplier).HasMaxLength(200);
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         });
 
         modelBuilder.Entity<ImportReceipt>(entity =>
@@ -47,6 +69,33 @@ public class InventoryDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.TransactionType).HasMaxLength(30).IsRequired();
             entity.Property(e => e.ReferenceId).HasMaxLength(50);
+            entity.Property(e => e.Type).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.ReferenceCode).HasMaxLength(80);
+            entity.Property(e => e.UnitCost).HasPrecision(18, 2);
+            entity.HasIndex(e => new { e.ProductId, e.CreatedAt });
+            entity.HasOne<StockBatch>()
+                .WithMany()
+                .HasForeignKey(e => e.BatchId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DisposalRecord>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.RecordCode).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.CreatedAt });
+            entity.Property(e => e.RecordCode).HasMaxLength(40).IsRequired();
+            entity.Property(e => e.Type).HasConversion<string>().HasMaxLength(30).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.CostPrice).HasPrecision(18, 2);
+            entity.Property(e => e.LossAmount).HasPrecision(18, 2);
+            entity.Property(e => e.Reason).HasMaxLength(500).IsRequired();
+            entity.Property(e => e.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.ApprovedBy).HasMaxLength(200).IsRequired();
+            entity.HasOne<StockBatch>()
+                .WithMany()
+                .HasForeignKey(e => e.BatchId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         // Seed stock for sample products

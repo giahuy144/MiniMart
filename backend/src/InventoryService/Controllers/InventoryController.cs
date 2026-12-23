@@ -3,10 +3,13 @@ using InventoryService.DTOs;
 using InventoryService.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MiniMart.Shared.Constants;
 using MiniMart.Shared.Extensions;
 using MiniMart.Shared.Responses;
 using MiniMart.Shared.Security;
+using InventoryService.Services;
+using System.Security.Claims;
 
 namespace InventoryService.Controllers;
 
@@ -15,17 +18,295 @@ namespace InventoryService.Controllers;
 public class InventoryController : ControllerBase
 {
     private readonly InventoryDbContext _context;
+    private readonly IInventoryService _inventoryService;
 
-    public InventoryController(InventoryDbContext context)
+    [ActivatorUtilitiesConstructor]
+    public InventoryController(InventoryDbContext context, IInventoryService inventoryService)
     {
         _context = context;
+        _inventoryService = inventoryService;
+    }
+
+    public InventoryController(InventoryDbContext context)
+        : this(context, new InventoryService.Services.InventoryService(context))
+    {
+    }
+
+    [HttpGet("items")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<InventoryItemResponse>>>> GetInventoryItems(
+        CancellationToken cancellationToken)
+    {
+        var items = await _inventoryService.GetItemsAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<InventoryItemResponse>>.Ok(items));
+    }
+
+    [HttpGet("items/{productId:int}")]
+    public async Task<ActionResult<ApiResponse<InventoryItemResponse>>> GetInventoryItem(
+        int productId,
+        CancellationToken cancellationToken)
+    {
+        var item = await _inventoryService.GetItemAsync(productId, cancellationToken);
+        return item is null
+            ? NotFound(ApiResponse<InventoryItemResponse>.Fail("Không tìm thấy tồn kho cho sản phẩm này."))
+            : Ok(ApiResponse<InventoryItemResponse>.Ok(item));
+    }
+
+    [HttpGet("low-stock")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<InventoryItemResponse>>>> GetLowStock(
+        CancellationToken cancellationToken)
+    {
+        var items = await _inventoryService.GetLowStockAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<InventoryItemResponse>>.Ok(items));
+    }
+
+    [HttpGet("batches")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<StockBatchResponse>>>> GetBatches(
+        [FromQuery] int? productId,
+        CancellationToken cancellationToken)
+    {
+        var batches = await _inventoryService.GetBatchesAsync(productId, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<StockBatchResponse>>.Ok(batches));
+    }
+
+    [HttpGet("batches/expiring")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<StockBatchResponse>>>> GetExpiringBatches(
+        [FromQuery] int days = 30,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var batches = await _inventoryService.GetExpiringBatchesAsync(days, cancellationToken);
+            return Ok(ApiResponse<IReadOnlyList<StockBatchResponse>>.Ok(batches));
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("import")]
+    public async Task<ActionResult<ApiResponse<StockBatchResponse>>> ImportBatch(
+        [FromBody] ReceiveStockBatchRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var batch = await _inventoryService.ReceiveBatchAsync(request, cancellationToken);
+            return Created(
+                $"/api/inventory/batches?productId={batch.ProductId}",
+                ApiResponse<StockBatchResponse>.Ok(batch, "Nhập lô hàng thành công."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<StockBatchResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<StockBatchResponse>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("batches")]
+    public async Task<ActionResult<ApiResponse<StockBatchResponse>>> ReceiveBatch(
+        [FromBody] ReceiveStockBatchRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var batch = await _inventoryService.ReceiveBatchAsync(request, cancellationToken);
+            return Ok(ApiResponse<StockBatchResponse>.Ok(batch, "Nhập lô hàng thành công."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<StockBatchResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<StockBatchResponse>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("disposals")]
+    public async Task<ActionResult<ApiResponse<DisposalRecordResponse>>> DisposeStock(
+        [FromBody] DisposeStockRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var record = await _inventoryService.CreateDisposalRecordAsync(
+                request.BatchId,
+                request.Quantity,
+                DisposalRecordType.DISPOSAL,
+                request.Reason,
+                CurrentUserName(),
+                request.ReferenceCode,
+                cancellationToken);
+            return Ok(ApiResponse<DisposalRecordResponse>.Ok(
+                record, "Đã lập biên bản tiêu hủy, đang chờ Admin duyệt."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+    }
+
+    [HttpGet("disposals")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<DisposalRecordResponse>>>> GetDisposalRecords(
+        [FromQuery] string? status,
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var records = await _inventoryService.GetDisposalRecordsAsync(
+                status, from, to, cancellationToken);
+            return Ok(ApiResponse<IReadOnlyList<DisposalRecordResponse>>.Ok(records));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<IReadOnlyList<DisposalRecordResponse>>.Fail(ex.Message));
+        }
+    }
+
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpPost("disposals/{id:int}/approve")]
+    public async Task<ActionResult<ApiResponse<DisposalRecordResponse>>> ApproveDisposalRecord(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var record = await _inventoryService.ApproveDisposalRecordAsync(
+                id, CurrentUserName(), cancellationToken);
+            return Ok(ApiResponse<DisposalRecordResponse>.Ok(record, "Đã duyệt biên bản."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("batches/{batchId:int}/dispose")]
+    public async Task<ActionResult<ApiResponse<DisposalRecordResponse>>> DisposeBatch(
+        int batchId,
+        [FromBody] DisposeBatchRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _inventoryService.DisposeBatchAsync(
+                batchId, request.Reason, CurrentUserName(), request.ReferenceCode, cancellationToken);
+            return Ok(ApiResponse<DisposalRecordResponse>.Ok(
+                result, "Đã lập biên bản tiêu hủy, đang chờ Admin duyệt."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("batches/{batchId:int}/return-supplier")]
+    public async Task<ActionResult<ApiResponse<DisposalRecordResponse>>> ReturnBatchToSupplier(
+        int batchId,
+        [FromBody] ReturnSupplierRequest? request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _inventoryService.ReturnToSupplierAsync(
+                batchId,
+                request?.Reason ?? "Trả nhà cung cấp",
+                CurrentUserName(),
+                request?.ReferenceCode,
+                cancellationToken);
+            return Ok(ApiResponse<DisposalRecordResponse>.Ok(
+                result, "Đã lập biên bản trả nhà cung cấp, đang chờ Admin duyệt."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<DisposalRecordResponse>.Fail(ex.Message));
+        }
+    }
+
+    [InternalOrRoles(RoleConstants.Admin)]
+    [HttpGet("reports/disposal-loss")]
+    public async Task<ActionResult<ApiResponse<DisposalLossReportResponse>>> GetDisposalLoss(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var totalLoss = await _inventoryService.GetDisposalLossAsync(from, to, cancellationToken);
+            return Ok(ApiResponse<DisposalLossReportResponse>.Ok(
+                new DisposalLossReportResponse(from, to, totalLoss)));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<DisposalLossReportResponse>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("reconciliations")]
+    public async Task<ActionResult<ApiResponse<InventoryItemResponse>>> ReconcileStock(
+        [FromBody] ReconcileStockRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var item = await _inventoryService.ReconcileAsync(request, cancellationToken);
+            return Ok(ApiResponse<InventoryItemResponse>.Ok(item, "Kiểm kê và cân bằng tồn kho thành công."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<InventoryItemResponse>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<InventoryItemResponse>.Fail(ex.Message));
+        }
     }
 
     [HttpGet("stock")]
     public async Task<ActionResult<ApiResponse<List<StockDto>>>> GetStock(
         [FromQuery] bool? lowStockOnly,
-        [FromQuery] string? search)
+        [FromQuery] string? search,
+        CancellationToken cancellationToken)
     {
+        await _inventoryService.GetItemsAsync(cancellationToken);
         var query = _context.Stocks.AsQueryable();
 
         if (lowStockOnly == true)
@@ -58,8 +339,11 @@ public class InventoryController : ControllerBase
     }
 
     [HttpGet("stock/{productId}")]
-    public async Task<ActionResult<ApiResponse<StockDto>>> GetStockByProductId(int productId)
+    public async Task<ActionResult<ApiResponse<StockDto>>> GetStockByProductId(
+        int productId,
+        CancellationToken cancellationToken)
     {
+        await _inventoryService.GetItemAsync(productId, cancellationToken);
         var stock = await _context.Stocks.FirstOrDefaultAsync(s => s.ProductId == productId);
         if (stock == null)
         {
@@ -88,6 +372,12 @@ public class InventoryController : ControllerBase
         if (stock == null) return NotFound(ApiResponse<StockDto>.Fail("Không tìm thấy sản phẩm trong kho."));
         stock.MinStockLevel = request.MinStockLevel;
         stock.LastUpdated = DateTime.UtcNow;
+        var item = await _context.InventoryItems.FirstOrDefaultAsync(i => i.ProductId == productId);
+        if (item != null)
+        {
+            item.MinStockLevel = request.MinStockLevel;
+            item.UpdatedAt = DateTime.UtcNow;
+        }
         await _context.SaveChangesAsync();
         return Ok(ApiResponse<StockDto>.Ok(ToStockDto(stock)));
     }
@@ -98,14 +388,25 @@ public class InventoryController : ControllerBase
         var stock = await _context.Stocks.FirstOrDefaultAsync(s => s.ProductId == productId);
         if (stock == null) return NotFound(ApiResponse<StockDto>.Fail("Không tìm thấy sản phẩm trong kho."));
         if (string.IsNullOrWhiteSpace(request.Reason)) return BadRequest(ApiResponse<StockDto>.Fail("Cần nhập lý do điều chỉnh."));
-        var before = stock.Quantity;
-        stock.Quantity = request.Quantity;
-        stock.LastUpdated = DateTime.UtcNow;
-        _context.StockTransactions.Add(new StockTransaction { ProductId = productId, ProductName = stock.ProductName,
-            TransactionType = "Adjust", QuantityChange = request.Quantity - before, QuantityBefore = before,
-            QuantityAfter = request.Quantity, ReferenceId = $"ADJ-{Guid.NewGuid():N}"[..20], Note = request.Reason.Trim(),
-            CreatedBy = request.PerformedBy, CreatedDate = DateTime.UtcNow });
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _inventoryService.ReconcileAsync(new ReconcileStockRequest
+            {
+                ProductId = productId,
+                ActualQuantity = request.Quantity,
+                Reason = request.Reason,
+                PerformedBy = request.PerformedBy
+            }, HttpContext.RequestAborted);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<StockDto>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<StockDto>.Fail(ex.Message));
+        }
+        stock = await _context.Stocks.FirstAsync(s => s.ProductId == productId);
         return Ok(ApiResponse<StockDto>.Ok(ToStockDto(stock)));
     }
 
@@ -128,98 +429,43 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost("deduct")]
-    public async Task<ActionResult<ApiResponse<bool>>> DeductStock([FromBody] DeductStockRequestDto request)
+    public async Task<ActionResult<ApiResponse<DeductStockResponse>>> DeductStock(
+        [FromBody] DeductStockRequestDto request,
+        CancellationToken cancellationToken)
     {
-        if (request.Items == null || !request.Items.Any() || request.Items.Any(i => i.ProductId <= 0 || i.Quantity <= 0) || request.Items.Select(i => i.ProductId).Distinct().Count() != request.Items.Count)
+        try
         {
-            return BadRequest(ApiResponse<bool>.Fail("Danh sách sản phẩm trừ kho rỗng."));
+            var result = await _inventoryService.DeductAsync(request, cancellationToken);
+            return Ok(ApiResponse<DeductStockResponse>.Ok(result, "Trừ kho thành công theo FEFO."));
         }
-
-        // 1. Verify all products have sufficient stock
-        var productIds = request.Items.Select(i => i.ProductId).ToList();
-        var stockRecords = await _context.Stocks
-            .Where(s => productIds.Contains(s.ProductId))
-            .ToDictionaryAsync(s => s.ProductId);
-
-        foreach (var item in request.Items)
+        catch (ArgumentException ex)
         {
-            if (!stockRecords.TryGetValue(item.ProductId, out var stock))
-            {
-                return BadRequest(ApiResponse<bool>.Fail($"Sản phẩm mã #{item.ProductId} không có dữ liệu tồn kho."));
-            }
-
-            if (stock.Quantity < item.Quantity)
-            {
-                return BadRequest(ApiResponse<bool>.Fail($"Sản phẩm '{stock.ProductName}' chỉ còn {stock.Quantity} trong kho, không đủ số lượng yêu cầu ({item.Quantity})."));
-            }
+            return BadRequest(ApiResponse<DeductStockResponse>.Fail(ex.Message));
         }
-
-        // 2. Perform stock reduction and record transactions
-        foreach (var item in request.Items)
+        catch (InvalidOperationException ex)
         {
-            var stock = stockRecords[item.ProductId];
-            var before = stock.Quantity;
-            stock.Quantity -= item.Quantity;
-            stock.LastUpdated = DateTime.UtcNow;
-
-            _context.StockTransactions.Add(new StockTransaction
-            {
-                ProductId = item.ProductId,
-                ProductName = stock.ProductName,
-                TransactionType = "Sale",
-                QuantityChange = -item.Quantity,
-                QuantityBefore = before,
-                QuantityAfter = stock.Quantity,
-                ReferenceId = request.OrderId,
-                Note = $"Trừ kho cho đơn hàng #{request.OrderId}",
-                CreatedBy = request.PerformedBy,
-                CreatedDate = DateTime.UtcNow
-            });
+            return Conflict(ApiResponse<DeductStockResponse>.Fail(ex.Message));
         }
-
-        await _context.SaveChangesAsync();
-        return Ok(ApiResponse<bool>.Ok(true, "Trừ kho thành công."));
     }
 
     [HttpPost("rollback")]
-    public async Task<ActionResult<ApiResponse<bool>>> RollbackStock([FromBody] RollbackStockRequestDto request)
+    public async Task<ActionResult<ApiResponse<bool>>> RollbackStock(
+        [FromBody] RollbackStockRequestDto request,
+        CancellationToken cancellationToken)
     {
-        if (request.Items == null || !request.Items.Any())
+        try
         {
-            return BadRequest(ApiResponse<bool>.Fail("Danh sách sản phẩm hoàn kho rỗng."));
+            await _inventoryService.RollbackAsync(request, cancellationToken);
+            return Ok(ApiResponse<bool>.Ok(true, "Hoàn kho thành công."));
         }
-
-        var productIds = request.Items.Select(i => i.ProductId).ToList();
-        var stockRecords = await _context.Stocks
-            .Where(s => productIds.Contains(s.ProductId))
-            .ToDictionaryAsync(s => s.ProductId);
-
-        foreach (var item in request.Items)
+        catch (ArgumentException ex)
         {
-            if (stockRecords.TryGetValue(item.ProductId, out var stock))
-            {
-                var before = stock.Quantity;
-                stock.Quantity += item.Quantity;
-                stock.LastUpdated = DateTime.UtcNow;
-
-                _context.StockTransactions.Add(new StockTransaction
-                {
-                    ProductId = item.ProductId,
-                    ProductName = stock.ProductName,
-                    TransactionType = "Rollback",
-                    QuantityChange = item.Quantity,
-                    QuantityBefore = before,
-                    QuantityAfter = stock.Quantity,
-                    ReferenceId = request.OrderId,
-                    Note = $"Hoàn kho do hủy/lỗi đơn hàng #{request.OrderId}. Lý do: {request.Reason}",
-                    CreatedBy = "System",
-                    CreatedDate = DateTime.UtcNow
-                });
-            }
+            return BadRequest(ApiResponse<bool>.Fail(ex.Message));
         }
-
-        await _context.SaveChangesAsync();
-        return Ok(ApiResponse<bool>.Ok(true, "Hoàn kho thành công."));
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<bool>.Fail(ex.Message));
+        }
     }
 
     [HttpPost("import-receipts")]
@@ -243,6 +489,7 @@ public class InventoryController : ControllerBase
             Note = dto.Note
         };
 
+        var batches = new List<ReceiveStockBatchRequest>();
         foreach (var item in dto.Items)
         {
             receipt.Details.Add(new ImportReceiptDetail
@@ -253,46 +500,33 @@ public class InventoryController : ControllerBase
                 ImportPrice = item.ImportPrice
             });
 
-            // Update or create Stock
-            var stock = await _context.Stocks.FirstOrDefaultAsync(s => s.ProductId == item.ProductId);
-            var before = 0;
-            if (stock == null)
-            {
-                stock = new Stock
-                {
-                    ProductId = item.ProductId,
-                    ProductName = item.ProductName,
-                    Barcode = item.Barcode,
-                    Quantity = item.Quantity,
-                    MinStockLevel = 10,
-                    LastUpdated = DateTime.UtcNow
-                };
-                _context.Stocks.Add(stock);
-            }
-            else
-            {
-                before = stock.Quantity;
-                stock.Quantity += item.Quantity;
-                stock.LastUpdated = DateTime.UtcNow;
-            }
-
-            _context.StockTransactions.Add(new StockTransaction
+            batches.Add(new ReceiveStockBatchRequest
             {
                 ProductId = item.ProductId,
-                ProductName = item.ProductName,
-                TransactionType = "Import",
-                QuantityChange = item.Quantity,
-                QuantityBefore = before,
-                QuantityAfter = before + item.Quantity,
-                ReferenceId = receiptNumber,
-                Note = $"Nhập hàng từ phiếu nhập #{receiptNumber}",
-                CreatedBy = dto.CreatedBy,
-                CreatedDate = DateTime.UtcNow
+                BatchCode = item.BatchCode,
+                Quantity = item.Quantity,
+                CostPrice = item.ImportPrice,
+                ManufactureDate = item.ManufactureDate,
+                ExpiryDate = item.ExpiryDate,
+                Supplier = dto.SupplierName,
+                ReferenceCode = receiptNumber,
+                Note = $"Nhập hàng từ phiếu nhập #{receiptNumber}"
             });
         }
 
         _context.ImportReceipts.Add(receipt);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _inventoryService.ReceiveBatchesAsync(batches, HttpContext.RequestAborted);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<ImportReceiptDto>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ApiResponse<ImportReceiptDto>.Fail(ex.Message));
+        }
 
         var resultDto = ToReceiptDto(receipt);
 
@@ -372,8 +606,10 @@ public class InventoryController : ControllerBase
         [FromQuery] bool? lowStockOnly = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
     {
+        await _inventoryService.GetItemsAsync(cancellationToken);
         var normalizedPage = Math.Max(1, page);
         var normalizedPageSize = Math.Clamp(pageSize, 1, 100);
 
@@ -412,4 +648,10 @@ public class InventoryController : ControllerBase
     }
     private static StockDto ToStockDto(Stock s) => new() { Id=s.Id, ProductId=s.ProductId, ProductName=s.ProductName, Barcode=s.Barcode, Quantity=s.Quantity, MinStockLevel=s.MinStockLevel, IsLowStock=s.IsLowStock, LastUpdated=s.LastUpdated };
     private static ImportReceiptDto ToReceiptDto(ImportReceipt r) => new() { Id=r.Id, ReceiptNumber=r.ReceiptNumber, SupplierId=r.SupplierId, SupplierName=r.SupplierName, CreatedBy=r.CreatedBy, CreatedDate=r.CreatedDate, TotalAmount=r.TotalAmount, Status=r.Status, Note=r.Note, Details=r.Details.Select(d => new ImportReceiptDetailDto { ProductId=d.ProductId, ProductName=d.ProductName, Quantity=d.Quantity, ImportPrice=d.ImportPrice }).ToList() };
+
+    private string CurrentUserName() =>
+        User.FindFirst(ClaimTypes.Name)?.Value ??
+        User.FindFirst("name")?.Value ??
+        User.Identity?.Name ??
+        "Thủ kho";
 }
