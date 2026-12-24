@@ -24,11 +24,7 @@ builder.Services.AddCors(options =>
 });
 builder.Services.AddDbContext<ProductDbContext>(options =>
 {
-    if (databaseProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
-    {
-        options.UseInMemoryDatabase("MiniMart_ProductDb");
-    }
-    else if (databaseProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase))
+    if (databaseProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase))
     {
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required for MySQL.");
@@ -36,7 +32,7 @@ builder.Services.AddDbContext<ProductDbContext>(options =>
     }
     else
     {
-        throw new InvalidOperationException($"Unsupported Database:Provider '{databaseProvider}'. Use MySql or InMemory.");
+        throw new InvalidOperationException($"Unsupported Database:Provider '{databaseProvider}'. Use MySql.");
     }
 });
 

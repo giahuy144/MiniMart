@@ -1,6 +1,8 @@
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MiniMart.Shared.Constants;
 using MiniMart.Shared.Responses;
 using ProductService.Data;
 using ProductService.DTOs;
@@ -21,6 +23,7 @@ public class CategoriesController : ControllerBase
 
     // GET: api/Categories
     [HttpGet]
+    [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<List<CategoryDto>>>> GetCategories()
     {
         var list = await _context.Categories
@@ -38,6 +41,7 @@ public class CategoriesController : ControllerBase
 
     // POST: api/Categories
     [HttpPost]
+    [Authorize(Roles = "Admin,Stockkeeper")]
     public async Task<ActionResult<ApiResponse<CategoryDto>>> CreateCategory(
         [FromBody] CategoryDto dto)
     {

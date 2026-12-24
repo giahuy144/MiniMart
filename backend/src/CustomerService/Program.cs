@@ -57,6 +57,8 @@ builder.Services.AddScoped<IOrderHistoryClient, OrderHistoryClient>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<ICustomerManagementService, CustomerManagementService>();
 builder.Services.AddScoped<ICustomerNotificationService, CustomerNotificationService>();
+builder.Services.AddScoped<ICustomerInboxService, CustomerInboxService>();
+builder.Services.AddScoped<IValidator<CustomerService.DTOs.SendInboxMessageRequestDto>, SendInboxMessageValidator>();
 builder.Services.AddScoped<IValidator<CustomerService.DTOs.ExpiryOfferRequestDto>, ExpiryOfferRequestValidator>();
 builder.Services.AddScoped<IValidator<CustomerService.DTOs.CreateCustomerDto>, CreateCustomerDtoValidator>();
 builder.Services.AddScoped<IValidator<CustomerService.DTOs.UpdateCustomerDto>, UpdateCustomerDtoValidator>();
@@ -98,6 +100,45 @@ using (var scope = app.Services.CreateScope())
                     KEY `IX_CustomerNotifications_CustomerId_CreatedAt` (`CustomerId`, `CreatedAt`)
                 );
                 """);
+
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS `CustomerInboxMessages` (
+                    `Id` int NOT NULL AUTO_INCREMENT,
+                    `CustomerId` int NOT NULL,
+                    `Type` varchar(30) NOT NULL,
+                    `Title` varchar(200) NOT NULL,
+                    `Content` varchar(2000) NOT NULL,
+                    `PromoCode` varchar(50) NULL,
+                    `ReferenceId` varchar(100) NULL,
+                    `IsRead` tinyint(1) NOT NULL DEFAULT 0,
+                    `ReadAt` datetime(6) NULL,
+                    `SenderUserId` varchar(100) NULL,
+                    `SenderName` varchar(150) NULL,
+                    `SenderRole` varchar(50) NULL,
+                    `CreatedAt` datetime(6) NOT NULL,
+                    PRIMARY KEY (`Id`),
+                    KEY `IX_CustomerInboxMessages_CustomerId_CreatedAt` (`CustomerId`, `CreatedAt`),
+                    KEY `IX_CustomerInboxMessages_CustomerId_IsRead` (`CustomerId`, `IsRead`),
+                    CONSTRAINT `FK_CustomerInboxMessages_Customers_CustomerId` FOREIGN KEY (`CustomerId`) REFERENCES `Customers` (`Id`) ON DELETE CASCADE
+                );
+                """);
+
+            foreach (var alterSql in new[]
+            {
+                "ALTER TABLE `CustomerInboxMessages` ADD COLUMN `SenderUserId` varchar(100) NULL;",
+                "ALTER TABLE `CustomerInboxMessages` ADD COLUMN `SenderName` varchar(150) NULL;",
+                "ALTER TABLE `CustomerInboxMessages` ADD COLUMN `SenderRole` varchar(50) NULL;"
+            })
+            {
+                try
+                {
+                    await context.Database.ExecuteSqlRawAsync(alterSql);
+                }
+                catch
+                {
+                    // Cột đã tồn tại hoặc không cần bổ sung
+                }
+            }
         }
     }
     catch (Exception ex)

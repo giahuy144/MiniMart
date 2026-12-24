@@ -39,6 +39,32 @@ using (var scope = app.Services.CreateScope())
     try
     {
         context.Database.EnsureCreated();
+
+        if (context.Database.IsRelational())
+        {
+            var connection = context.Database.GetDbConnection();
+            var shouldClose = connection.State != System.Data.ConnectionState.Open;
+            if (shouldClose) connection.Open();
+            try
+            {
+                using var check = connection.CreateCommand();
+                check.CommandText =
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'promotions' AND COLUMN_NAME = 'AllowCashierSend'";
+                var columnExists = Convert.ToInt64(check.ExecuteScalar()) > 0;
+                if (!columnExists)
+                {
+                    using var alter = connection.CreateCommand();
+                    alter.CommandText = "ALTER TABLE `promotions` ADD COLUMN `AllowCashierSend` tinyint(1) NOT NULL DEFAULT 0";
+                    alter.ExecuteNonQuery();
+                    app.Logger.LogInformation("Added missing column promotions.AllowCashierSend.");
+                }
+            }
+            finally
+            {
+                if (shouldClose) connection.Close();
+            }
+        }
     }
     catch (Exception ex)
     {

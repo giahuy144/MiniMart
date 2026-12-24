@@ -20,6 +20,7 @@ export interface PromotionApiDto {
   usageLimit: number;
   usedCount: number;
   isActive: boolean;
+  allowCashierSend?: boolean;
 }
 
 export interface SavePromotionApiRequest {
@@ -34,6 +35,7 @@ export interface SavePromotionApiRequest {
   endDate: string;
   usageLimit: number;
   isActive: boolean;
+  allowCashierSend?: boolean;
 }
 
 export interface CalculatePromotionApiRequest {
@@ -63,10 +65,13 @@ export class PromotionApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/api/promotions`;
 
-  getPromotions(activeOnly?: boolean): Observable<ApiResponse<PromotionApiDto[]>> {
+  getPromotions(activeOnly?: boolean, cashierSendableOnly?: boolean): Observable<ApiResponse<PromotionApiDto[]>> {
     let params = new HttpParams();
     if (typeof activeOnly === 'boolean') {
       params = params.set('activeOnly', String(activeOnly));
+    }
+    if (typeof cashierSendableOnly === 'boolean') {
+      params = params.set('cashierSendableOnly', String(cashierSendableOnly));
     }
     return this.http.get<ApiResponse<PromotionApiDto[]>>(this.baseUrl, { params });
   }

@@ -15,9 +15,64 @@
       <span>{{ error() }}</span>
       <button type="button" (click)="loadNotifications()">Thử lại</button>
     </div>
-  } @else if (notifications().length === 0) {
+  } @else if (notifications().length === 0 && inboxMessages().length === 0) {
     <div class="inbox-state">Bạn chưa có thông báo ưu đãi nào.</div>
   } @else {
+    @if (inboxMessages().length > 0) {
+      <div class="notification-list" style="margin-bottom: 1.5rem;">
+        @for (msg of inboxMessages(); track msg.id) {
+          <article class="notification-card" [class.unread]="!msg.isRead">
+            <div class="notification-main">
+              <div class="notification-title-row">
+                <h2>{{ msg.title }}</h2>
+                @if (!msg.isRead) { <span class="unread-badge">Mới</span> }
+              </div>
+              <p>{{ msg.content }}</p>
+
+              @if (msg.promoCode) {
+                @let codeKey = msg.promoCode.toUpperCase();
+                @let promo = promoDetails()[codeKey];
+                @let status = promoStatuses()[codeKey] || 'unused';
+                <div class="promo-box" style="margin: 0.75rem 0; padding: 0.75rem; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                    <div>
+                      <strong>Mã: <code>{{ msg.promoCode }}</code></strong>
+                      <span style="margin-left: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;"
+                        [style.background]="status === 'unused' ? '#dcfce7' : (status === 'used' ? '#e2e8f0' : '#fee2e2')"
+                        [style.color]="status === 'unused' ? '#166534' : (status === 'used' ? '#475569' : '#991b1b')">
+                        {{ status === 'unused' ? 'Chưa dùng' : (status === 'used' ? 'Đã dùng' : 'Hết hạn') }}
+                      </span>
+                    </div>
+                    <button type="button" class="mark-read" (click)="copyPromoCode(msg.promoCode)">Sao chép mã</button>
+                  </div>
+                  @if (promo) {
+                    <div class="notification-meta" style="margin-top: 0.5rem;">
+                      <span>
+                        Mức giảm:
+                        <strong>
+                          {{ promo.discountType === 'Percentage' ? (promo.discountValue + '%') : (promo.discountValue | number:'1.0-0') + 'đ' }}
+                        </strong>
+                      </span>
+                      <span>Đơn tối thiểu: {{ promo.minOrderAmount | number:'1.0-0' }}đ</span>
+                      @if (promo.maxDiscountAmount) {
+                        <span>Giảm tối đa: {{ promo.maxDiscountAmount | number:'1.0-0' }}đ</span>
+                      }
+                      <span>Hạn dùng: {{ promo.endDate | date: 'dd/MM/yyyy' }}</span>
+                    </div>
+                  }
+                </div>
+              }
+
+              <time>{{ msg.createdAt | date: 'dd/MM/yyyy HH:mm' }}</time>
+            </div>
+            @if (!msg.isRead) {
+              <button type="button" class="mark-read" (click)="markInboxAsRead(msg)">Đánh dấu đã đọc</button>
+            }
+          </article>
+        }
+      </div>
+    }
+
     <div class="notification-list">
       @for (notification of notifications(); track notification.id) {
         <article class="notification-card" [class.unread]="!notification.isRead">

@@ -267,7 +267,9 @@ export class ProductListComponent {
             description: p.description || '',
           }));
         this.apiProducts.set(mapped);
-        this.loadExpiryOffers();
+        if (this.auth.isLoggedIn()) {
+          this.loadExpiryOffers();
+        }
         // Nếu danh mục đang chọn không còn tồn tại trong dữ liệu thật thì tự quay về "Tất cả"
         if (this.selectedCategory() !== 'Tất cả') {
           const sel = this.normalizeCompare(this.selectedCategory());

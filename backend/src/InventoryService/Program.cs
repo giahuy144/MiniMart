@@ -56,7 +56,60 @@ using (var scope = app.Services.CreateScope())
         if (databaseProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
             context.Database.EnsureCreated();
         else
+        {
             context.Database.Migrate();
+            try
+            {
+                await context.Database.ExecuteSqlRawAsync(
+                    "ALTER TABLE StockTransactions ADD COLUMN AppliedDiscountPercent INT NOT NULL DEFAULT 0;");
+            }
+            catch
+            {
+                // Cột đã tồn tại hoặc không cần bổ sung
+            }
+            try
+            {
+                await context.Database.ExecuteSqlRawAsync(
+                    "ALTER TABLE StockTransactions ADD COLUMN BatchId INT NULL;");
+            }
+            catch
+            {
+                // Cột đã tồn tại hoặc không cần bổ sung
+            }
+            foreach (var alterSql in new[]
+            {
+                "ALTER TABLE StockTransactions ADD COLUMN Type INT NOT NULL DEFAULT 0;",
+                "ALTER TABLE StockTransactions ADD COLUMN ReferenceCode VARCHAR(100) NOT NULL DEFAULT '';",
+                "ALTER TABLE StockTransactions ADD COLUMN UnitCost DECIMAL(18,2) NOT NULL DEFAULT 0;",
+                "ALTER TABLE StockTransactions ADD COLUMN CreatedAt DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6);"
+            })
+            {
+                try
+                {
+                    await context.Database.ExecuteSqlRawAsync(alterSql);
+                }
+                catch
+                {
+                    // Cột đã tồn tại hoặc không cần bổ sung
+                }
+            }
+            try
+            {
+                await context.Database.ExecuteSqlRawAsync(
+                    """
+                    INSERT INTO `Stocks` (`ProductId`, `ProductName`, `Barcode`, `Quantity`, `MinStockLevel`, `LastUpdated`)
+                    SELECT p.`Id`, p.`Name`, p.`Barcode`, 50, 10, UTC_TIMESTAMP()
+                    FROM `minimart_dev_product`.`products` p
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM `Stocks` s WHERE s.`ProductId` = p.`Id`
+                    );
+                    """);
+            }
+            catch (Exception syncEx)
+            {
+                app.Logger.LogWarning(syncEx, "Không thể đồng bộ bảng Stocks từ minimart_dev_product.products.");
+            }
+        }
 
         await scope.ServiceProvider.GetRequiredService<IInventoryService>()
             .InitializeLegacyBalancesAsync(CancellationToken.None);

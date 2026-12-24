@@ -43,6 +43,7 @@ CREATE TABLE `users` (
   `PasswordHash` longtext COLLATE utf8mb4_general_ci NOT NULL,
   `Role` varchar(30) COLLATE utf8mb4_general_ci NOT NULL,
   `IsActive` tinyint(1) NOT NULL,
+  `AllowCashierSend` tinyint(1) NOT NULL DEFAULT '0',
   `CreatedAt` datetime(6) NOT NULL,
   PRIMARY KEY (`Id`),
   UNIQUE KEY `IX_Users_Username` (`Username`),
@@ -94,6 +95,7 @@ CREATE TABLE `customers` (
   `TotalSpent` decimal(18,2) NOT NULL,
   `Tier` varchar(30) COLLATE utf8mb4_general_ci NOT NULL,
   `IsActive` tinyint(1) NOT NULL,
+  `AllowCashierSend` tinyint(1) NOT NULL DEFAULT '0',
   `CreatedAt` datetime(6) NOT NULL,
   PRIMARY KEY (`Id`),
   UNIQUE KEY `IX_Customers_PhoneNumber` (`PhoneNumber`)
@@ -574,6 +576,7 @@ CREATE TABLE `promotions` (
   `UsageLimit` int NOT NULL,
   `UsedCount` int NOT NULL,
   `IsActive` tinyint(1) NOT NULL,
+  `AllowCashierSend` tinyint(1) NOT NULL DEFAULT '0',
   `CreatedAt` datetime(6) NOT NULL,
   PRIMARY KEY (`Id`),
   UNIQUE KEY `IX_Promotions_Code` (`Code`)
@@ -586,7 +589,7 @@ CREATE TABLE `promotions` (
 
 LOCK TABLES `promotions` WRITE;
 /*!40000 ALTER TABLE `promotions` DISABLE KEYS */;
-INSERT INTO `promotions` VALUES (1,'CHAOMUNG','Ưu đãi Chào mừng khách hàng','Giảm 10% tối đa 50,000đ cho đơn hàng từ 50,000đ','Percentage',10.00,50000.00,50000.00,'2026-01-01 00:00:00.000000','2027-12-31 23:59:59.000000',500,1,1,'2026-01-01 00:00:00.000000'),(2,'GIAM20K','Giảm ngay 20,000đ','Giảm trực tiếp 20,000đ cho đơn hàng từ 100,000đ','FixedAmount',20000.00,20000.00,100000.00,'2026-01-01 00:00:00.000000','2027-12-31 23:59:59.000000',200,0,1,'2026-01-01 00:00:00.000000'),(5,'ORDH205316','Test Happy Order','Buoc 4','FixedAmount',5000.00,NULL,1000.00,'2026-01-01 00:00:00.000000','2026-12-31 23:59:59.000000',10,0,0,'2026-12-20 13:53:17.908964');
+INSERT INTO `promotions` (`Id`, `Code`, `Name`, `Description`, `DiscountType`, `DiscountValue`, `MaxDiscountAmount`, `MinOrderAmount`, `StartDate`, `EndDate`, `UsageLimit`, `UsedCount`, `IsActive`, `AllowCashierSend`, `CreatedAt`) VALUES (1,'CHAOMUNG','Ưu đãi Chào mừng khách hàng','Giảm 10% tối đa 50,000đ cho đơn hàng từ 50,000đ','Percentage',10.00,50000.00,50000.00,'2026-01-01 00:00:00.000000','2027-12-31 23:59:59.000000',500,1,1,0,'2026-01-01 00:00:00.000000'),(2,'GIAM20K','Giảm ngay 20,000đ','Giảm trực tiếp 20,000đ cho đơn hàng từ 100,000đ','FixedAmount',20000.00,20000.00,100000.00,'2026-01-01 00:00:00.000000','2027-12-31 23:59:59.000000',200,0,1,0,'2026-01-01 00:00:00.000000'),(5,'ORDH205316','Test Happy Order','Buoc 4','FixedAmount',5000.00,NULL,1000.00,'2026-01-01 00:00:00.000000','2026-12-31 23:59:59.000000',10,0,0,0,'2026-12-20 13:53:17.908964');
 /*!40000 ALTER TABLE `promotions` ENABLE KEYS */;
 UNLOCK TABLES;
 

@@ -19,6 +19,7 @@ const ICON_PATHS: Record<string, string> = {
   close: 'm6 6 12 12M6 18 18 6',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+  mail: 'M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2zM22 6l-10 7L2 6',
   help: 'M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 17h.01M22 12a10 10 0 1 0-20 0 10 10 0 0 0 20 0',
   logout: 'M9 3H3v18h6M9 12h13m-5-5 5 5-5 5',
   scan: 'M8 3H3v5M16 3h5v5M3 16v5h5M16 21h5v-5M7 7v10M10 7v10M14 7v10M17 7v10',

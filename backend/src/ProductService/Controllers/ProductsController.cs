@@ -1,4 +1,5 @@
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniMart.Shared.Constants;
@@ -29,7 +30,16 @@ public class ProductsController : ControllerBase
     // GET: api/Products?status=Active
     // GET: api/Products?page=1&pageSize=20
     // ==========================================
+    private bool CanViewInternalFields()
+    {
+        return User.Identity?.IsAuthenticated == true &&
+               (User.IsInRole("Admin") ||
+                User.IsInRole("Cashier") ||
+                User.IsInRole("Stockkeeper"));
+    }
+
     [HttpGet]
+    [AllowAnonymous]
     public async Task<ActionResult<PagedResponse<ProductDto>>> GetProducts(
         [FromQuery] string? search,
         [FromQuery] int? categoryId,
@@ -73,6 +83,7 @@ public class ProductsController : ControllerBase
 
         var total = await query.CountAsync();
 
+        var canViewInternal = CanViewInternalFields();
         var items = await query
             .OrderBy(p => p.Id)
             .Skip((page - 1) * pageSize)
@@ -85,7 +96,7 @@ public class ProductsController : ControllerBase
                 Name = p.Name,
                 Description = p.Description,
                 Unit = p.Unit,
-                CostPrice = p.CostPrice,
+                CostPrice = canViewInternal ? p.CostPrice : 0m,
                 SellingPrice = p.SellingPrice,
                 ImageUrl = p.ImageUrl,
                 CategoryId = p.CategoryId,
@@ -116,6 +127,7 @@ public class ProductsController : ControllerBase
     // Lấy danh sách sản phẩm theo tập IDs cho ReportService (tối đa 200 id)
     [InternalOrRoles(RoleConstants.Admin)]
     [HttpGet("by-ids")]
+    [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<List<ProductDto>>>> GetProductsByIds([FromQuery] string? ids)
     {
         if (string.IsNullOrWhiteSpace(ids))
@@ -139,6 +151,7 @@ public class ProductsController : ControllerBase
             return BadRequest(ApiResponse<List<ProductDto>>.Fail("Chỉ hỗ trợ tối đa 200 mã sản phẩm mỗi lần truy vấn."));
         }
 
+        var canViewInternal = CanViewInternalFields();
         var items = await _context.Products
             .AsNoTracking()
             .Include(p => p.Category)
@@ -152,7 +165,7 @@ public class ProductsController : ControllerBase
                 Name = p.Name,
                 Description = p.Description,
                 Unit = p.Unit,
-                CostPrice = p.CostPrice,
+                CostPrice = canViewInternal ? p.CostPrice : 0m,
                 SellingPrice = p.SellingPrice,
                 ImageUrl = p.ImageUrl,
                 CategoryId = p.CategoryId,
@@ -174,6 +187,7 @@ public class ProductsController : ControllerBase
     // GET: api/Products/categories
     // ==========================================
     [HttpGet("categories")]
+    [AllowAnonymous]
     public async Task<ActionResult<List<CategoryDto>>> GetCategories()
     {
         var categories = await _context.Categories
@@ -194,6 +208,7 @@ public class ProductsController : ControllerBase
     // GET: api/Products/1
     // ==========================================
     [HttpGet("{id:int}")]
+    [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<ProductDto>>> GetProductById(int id)
     {
         var product = await _context.Products
@@ -210,7 +225,7 @@ public class ProductsController : ControllerBase
             );
         }
 
-        var dto = MapToProductDto(product);
+        var dto = MapToProductDto(product, CanViewInternalFields());
 
         return Ok(ApiResponse<ProductDto>.Ok(dto));
     }
@@ -220,6 +235,7 @@ public class ProductsController : ControllerBase
     // GET: api/Products/barcode/8934673123456
     // ==========================================
     [HttpGet("barcode/{barcode}")]
+    [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<ProductDto>>> GetProductByBarcode(
         string barcode)
     {
@@ -237,7 +253,7 @@ public class ProductsController : ControllerBase
             );
         }
 
-        var dto = MapToProductDto(product);
+        var dto = MapToProductDto(product, CanViewInternalFields());
 
         return Ok(ApiResponse<ProductDto>.Ok(dto));
     }
@@ -247,6 +263,7 @@ public class ProductsController : ControllerBase
     // POST: api/Products
     // ==========================================
     [HttpPost]
+    [Authorize(Roles = "Admin,Stockkeeper")]
     public async Task<ActionResult<ApiResponse<ProductDto>>> CreateProduct(
         [FromBody] CreateProductDto dto)
     {
@@ -342,6 +359,7 @@ public class ProductsController : ControllerBase
     // PUT: api/Products/1
     // ==========================================
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Admin,Stockkeeper")]
     public async Task<ActionResult<ApiResponse<ProductDto>>> UpdateProduct(
         int id,
         [FromBody] UpdateProductDto dto)
@@ -446,6 +464,7 @@ public class ProductsController : ControllerBase
     // PATCH: api/Products/1/status
     // ==========================================
     [HttpPatch("{id:int}/status")]
+    [Authorize(Roles = "Admin,Stockkeeper")]
     public async Task<ActionResult<ApiResponse<bool>>> ChangeStatus(
         int id,
         [FromBody] string status)
@@ -488,6 +507,7 @@ public class ProductsController : ControllerBase
     // DELETE: api/Products/1
     // ==========================================
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Admin,Stockkeeper")]
     public async Task<ActionResult<ApiResponse<bool>>> DeleteProduct(
         int id)
     {
@@ -517,7 +537,7 @@ public class ProductsController : ControllerBase
     // ==========================================
     // HÀM CHUYỂN PRODUCT SANG PRODUCTDTO
     // ==========================================
-    private static ProductDto MapToProductDto(Product product)
+    private static ProductDto MapToProductDto(Product product, bool canViewInternal = true)
     {
         return new ProductDto
         {
@@ -527,7 +547,7 @@ public class ProductsController : ControllerBase
             Name = product.Name,
             Description = product.Description,
             Unit = product.Unit,
-            CostPrice = product.CostPrice,
+            CostPrice = canViewInternal ? product.CostPrice : 0m,
             SellingPrice = product.SellingPrice,
             ImageUrl = product.ImageUrl,
             CategoryId = product.CategoryId,

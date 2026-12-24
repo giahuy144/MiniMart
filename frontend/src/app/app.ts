@@ -45,6 +45,7 @@ export class App {
   readonly isPhoneScan = computed(() => this.currentUrl().startsWith('/phone-scan'));
   readonly sidebarCollapsed = signal<boolean>(this.loadSidebarState());
   readonly activeModal = signal<'' | 'help' | 'notifications'>('');
+  readonly unreadInboxCount = signal<number>(0);
 
   // Chỉ hiển thị các mục đã có route/API thật theo quyết định đã duyệt.
   readonly navItems: NavItem[] = [

@@ -139,4 +139,80 @@ export class CustomerApiService {
   markNotificationAsRead(id: number): Observable<ApiResponse<boolean>> {
     return this.http.post<ApiResponse<boolean>>(`${this.baseUrl}/me/notifications/${id}/read`, {});
   }
+
+  sendInboxMessage(payload: SendInboxMessageApiRequest): Observable<ApiResponse<SendInboxMessageApiResponse>> {
+    return this.http.post<ApiResponse<SendInboxMessageApiResponse>>(`${this.baseUrl}/inbox/send`, payload);
+  }
+
+  getInboxHistory(page = 1, pageSize = 20): Observable<ApiResponse<PagedInboxHistoryApiResponse>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<ApiResponse<PagedInboxHistoryApiResponse>>(`${this.baseUrl}/inbox/history`, { params });
+  }
+
+  getMyInbox(page = 1, pageSize = 20): Observable<ApiResponse<PagedInboxApiResponse>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<ApiResponse<PagedInboxApiResponse>>(`${this.baseUrl}/me/inbox`, { params });
+  }
+
+  markInboxAsRead(id: number): Observable<ApiResponse<boolean>> {
+    return this.http.post<ApiResponse<boolean>>(`${this.baseUrl}/me/inbox/${id}/read`, {});
+  }
+}
+
+export interface CustomerInboxMessageApiDto {
+  id: number;
+  customerId: number;
+  type: string;
+  title: string;
+  content: string;
+  promoCode?: string | null;
+  referenceId?: string | null;
+  senderName?: string | null;
+  senderRole?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface PagedInboxApiResponse {
+  items: CustomerInboxMessageApiDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  unreadCount: number;
+}
+
+export interface SendInboxMessageApiRequest {
+  targetType: 'Customer' | 'Tier' | 'All';
+  customerId?: number | null;
+  tier?: string | null;
+  type: 'General' | 'Promotion' | 'Discount';
+  title: string;
+  content: string;
+  promoCode?: string | null;
+  referenceId?: string | null;
+}
+
+export interface SendInboxMessageApiResponse {
+  sentCount: number;
+}
+
+export interface InboxSendHistoryApiDto {
+  id: number;
+  customerId: number;
+  customerName: string;
+  customerPhone: string;
+  title: string;
+  promoCode?: string | null;
+  senderUserId?: string | null;
+  senderName?: string | null;
+  senderRole?: string | null;
+  createdAt: string;
+}
+
+export interface PagedInboxHistoryApiResponse {
+  items: InboxSendHistoryApiDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
 }

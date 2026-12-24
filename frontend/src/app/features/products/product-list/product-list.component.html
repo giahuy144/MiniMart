@@ -168,7 +168,6 @@
     </div>
     <div class="store-actions">
       @if (isAdmin()) { <button class="admin-add-button" type="button" (click)="openAddForm()">+ Thêm sản phẩm</button> }
-      @if (auth.userRole() === 'Customer') { <a class="cart-shortcut" routerLink="/notifications">Hộp thư</a> }
       @if (!auth.isLoggedIn() || auth.userRole() === 'Customer') { <a class="cart-shortcut" routerLink="/cart">Giỏ hàng <span class="cart-count">{{ cart.itemCount() }}</span></a> }
     </div>
   </div>

@@ -176,8 +176,29 @@ public class OrderOrchestrationService : IOrderOrchestrationService
 
             if (!invRes.IsSuccessStatusCode)
             {
-                var invError = await invRes.Content.ReadFromJsonAsync<ApiResponse<bool>>(cancellationToken);
-                var reason = invError?.Message ?? "Không đủ hàng trong kho để tạo đơn.";
+                var rawBody = await invRes.Content.ReadAsStringAsync(cancellationToken);
+                _logger.LogError(
+                    "Inventory Service trả về HTTP {StatusCode} khi trừ kho cho đơn {OrderNumber}: {Body}",
+                    (int)invRes.StatusCode,
+                    order.OrderNumber,
+                    rawBody);
+
+                string? parsedMessage = null;
+                try
+                {
+                    var invError = System.Text.Json.JsonSerializer.Deserialize<ApiResponse<object?>>(
+                        rawBody,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    parsedMessage = invError?.Message;
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // Non-JSON or unexpected error payload from InventoryService; rawBody is already logged.
+                }
+
+                var reason = !string.IsNullOrWhiteSpace(parsedMessage)
+                    ? parsedMessage
+                    : $"Inventory Service lỗi HTTP {(int)invRes.StatusCode} khi kiểm tra tồn kho.";
                 await TryPersistFailedOrderAsync(order, reason);
                 return ApiResponse<OrderDto>.Fail(reason);
             }
@@ -226,11 +247,11 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Lỗi kết nối Inventory Service khi trừ kho cho đơn {OrderNumber}", order.OrderNumber);
+            _logger.LogError(ex, "Lỗi kết nối Inventory Service khi trừ kho cho đơn {OrderNumber}: {ErrorMessage}", order.OrderNumber, ex.Message);
             if (inventoryDeducted)
                 await RollbackInventorySafeAsync(client, order, "Phản hồi phân bổ FEFO không hợp lệ");
-            await TryPersistFailedOrderAsync(order, "Lỗi kết nối Inventory Service khi trừ kho.");
-            return ApiResponse<OrderDto>.Fail("Lỗi kết nối đến Inventory Service khi kiểm tra tồn kho.");
+            await TryPersistFailedOrderAsync(order, $"Lỗi kết nối Inventory Service khi trừ kho: {ex.Message}");
+            return ApiResponse<OrderDto>.Fail($"Lỗi kết nối đến Inventory Service khi kiểm tra tồn kho: {ex.Message}");
         }
 
         if (batchDiscount > 0)

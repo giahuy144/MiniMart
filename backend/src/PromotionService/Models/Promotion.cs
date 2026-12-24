@@ -15,6 +15,7 @@ public class Promotion
     public int UsageLimit { get; set; } = 1000;
     public int UsedCount { get; set; } = 0;
     public bool IsActive { get; set; } = true;
+    public bool AllowCashierSend { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<PromotionProduct> AppliedProducts { get; set; } = new List<PromotionProduct>();

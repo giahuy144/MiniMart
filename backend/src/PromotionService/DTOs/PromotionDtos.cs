@@ -15,6 +15,7 @@ public class SavePromotionRequestDto
     public DateTime EndDate { get; set; }
     [Range(1, int.MaxValue)] public int UsageLimit { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool AllowCashierSend { get; set; } = true;
 }
 
 public class PromotionDto
@@ -32,6 +33,7 @@ public class PromotionDto
     public int UsageLimit { get; set; }
     public int UsedCount { get; set; }
     public bool IsActive { get; set; }
+    public bool AllowCashierSend { get; set; }
 }
 
 public class CalculatePromotionRequestDto

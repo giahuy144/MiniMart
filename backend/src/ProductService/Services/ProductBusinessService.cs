@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using MiniMart.Shared.Responses;
 using ProductService.Data;
 using ProductService.DTOs;
@@ -21,10 +21,7 @@ public class ProductBusinessService : IProductService
         page = page < 1 ? 1 : page;
         pageSize = pageSize < 1 ? 20 : Math.Min(pageSize, 100);
 
-        var query = _context.Products
-            .Include(p => p.Category)
-            .Include(p => p.Supplier)
-            .AsQueryable();
+        var query = _context.Products.AsNoTracking().Include(p => p.Category).AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -54,7 +51,7 @@ public class ProductBusinessService : IProductService
             .ToListAsync();
 
         return PagedResponse<ProductDto>.Create(items, total, page, pageSize);
-    }
+        }
 
     public async Task<List<CategoryDto>> GetCategoriesAsync()
     {
@@ -65,9 +62,9 @@ public class ProductBusinessService : IProductService
                 Id = c.Id,
                 Name = c.Name,
                 Description = c.Description
-            })
+        })
             .ToListAsync();
-    }
+        }
 
     public async Task<ApiResponse<ProductDto>> GetProductByIdAsync(int id)
     {
@@ -77,10 +74,10 @@ public class ProductBusinessService : IProductService
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (product == null)
-            return ApiResponse<ProductDto>.Fail("Không tìm thấy sản phẩm.");
+            return ApiResponse<ProductDto>.Fail("KhÃ´ng tÃ¬m tháº¥y sáº£n pháº©m.");
 
         return ApiResponse<ProductDto>.Ok(MapToProductDto(product));
-    }
+        }
 
     public async Task<ApiResponse<ProductDto>> GetProductByBarcodeAsync(string barcode)
     {
@@ -90,28 +87,33 @@ public class ProductBusinessService : IProductService
             .FirstOrDefaultAsync(p => p.Barcode == barcode.Trim());
 
         if (product == null)
-            return ApiResponse<ProductDto>.Fail($"Không tìm thấy sản phẩm với mã barcode: {barcode}");
+            return ApiResponse<ProductDto>.Fail($"KhÃ´ng tÃ¬m tháº¥y sáº£n pháº©m vá»›i mÃ£ barcode: {barcode
+        }");
 
         return ApiResponse<ProductDto>.Ok(MapToProductDto(product));
-    }
+        }
 
     public async Task<ApiResponse<ProductDto>> CreateProductAsync(CreateProductDto dto)
     {
-        var barcode = dto.Barcode.Trim();
+        // Tá»± Ä‘á»™ng sinh mÃ£ váº¡ch 13 sá»‘ náº¿u ngÆ°á»i dÃ¹ng Ä‘á»ƒ trá»‘ng khi táº¡o sáº£n pháº©m má»›i.
+        var barcode = string.IsNullOrWhiteSpace(dto.Barcode)
+            ? await GenerateUniqueBarcodeAsync()
+            : dto.Barcode.Trim();
 
         if (await _context.Products.AnyAsync(p => p.Barcode == barcode))
-            return ApiResponse<ProductDto>.Fail("Mã Barcode đã tồn tại trong hệ thống.");
+            return ApiResponse<ProductDto>.Fail("MÃ£ Barcode Ä‘Ã£ tá»“n táº¡i trong há»‡ thá»‘ng.");
 
         if (!await _context.Categories.AnyAsync(c => c.Id == dto.CategoryId))
-            return ApiResponse<ProductDto>.Fail("Danh mục sản phẩm không tồn tại.");
+            return ApiResponse<ProductDto>.Fail("Danh má»¥c sáº£n pháº©m khÃ´ng tá»“n táº¡i.");
 
         if (dto.SupplierId.HasValue && !await _context.Suppliers.AnyAsync(s => s.Id == dto.SupplierId.Value))
-            return ApiResponse<ProductDto>.Fail("Nhà cung cấp không tồn tại.");
+            return ApiResponse<ProductDto>.Fail("NhÃ  cung cáº¥p khÃ´ng tá»“n táº¡i.");
 
         var product = new Product
         {
             Barcode = barcode,
-            Sku = string.IsNullOrWhiteSpace(dto.Sku) ? $"SKU-{DateTime.UtcNow.Ticks % 1000000}" : dto.Sku.Trim(),
+            Sku = string.IsNullOrWhiteSpace(dto.Sku) ? $"SKU-{DateTime.UtcNow.Ticks % 1000000
+        }" : dto.Sku.Trim(),
             Name = dto.Name.Trim(),
             Description = dto.Description,
             Unit = dto.Unit,
@@ -131,28 +133,28 @@ public class ProductBusinessService : IProductService
         await _context.Entry(product).Reference(p => p.Category).LoadAsync();
         await _context.Entry(product).Reference(p => p.Supplier).LoadAsync();
 
-        return ApiResponse<ProductDto>.Ok(MapToProductDto(product), "Tạo mới sản phẩm thành công.");
-    }
+        return ApiResponse<ProductDto>.Ok(MapToProductDto(product), "Táº¡o má»›i sáº£n pháº©m thÃ nh cÃ´ng.");
+        }
 
     public async Task<ApiResponse<ProductDto>> UpdateProductAsync(int id, UpdateProductDto dto)
     {
         var product = await _context.Products.FindAsync(id);
         if (product == null)
-            return ApiResponse<ProductDto>.Fail("Không tìm thấy sản phẩm cần cập nhật.");
+            return ApiResponse<ProductDto>.Fail("KhÃ´ng tÃ¬m tháº¥y sáº£n pháº©m cáº§n cáº­p nháº­t.");
 
         var barcode = dto.Barcode?.Trim();
         if (!string.IsNullOrWhiteSpace(barcode) && barcode != product.Barcode)
         {
             if (await _context.Products.AnyAsync(p => p.Barcode == barcode && p.Id != id))
-                return ApiResponse<ProductDto>.Fail("Mã Barcode mới đã bị trùng với sản phẩm khác.");
+                return ApiResponse<ProductDto>.Fail("MÃ£ Barcode má»›i Ä‘Ã£ bá»‹ trÃ¹ng vá»›i sáº£n pháº©m khÃ¡c.");
             product.Barcode = barcode;
         }
 
         if (!await _context.Categories.AnyAsync(c => c.Id == dto.CategoryId))
-            return ApiResponse<ProductDto>.Fail("Danh mục sản phẩm không tồn tại.");
+            return ApiResponse<ProductDto>.Fail("Danh má»¥c sáº£n pháº©m khÃ´ng tá»“n táº¡i.");
 
         if (dto.SupplierId.HasValue && !await _context.Suppliers.AnyAsync(s => s.Id == dto.SupplierId.Value))
-            return ApiResponse<ProductDto>.Fail("Nhà cung cấp không tồn tại.");
+            return ApiResponse<ProductDto>.Fail("NhÃ  cung cáº¥p khÃ´ng tá»“n táº¡i.");
 
         product.Sku = dto.Sku?.Trim() ?? product.Sku;
         product.Name = dto.Name.Trim();
@@ -172,36 +174,37 @@ public class ProductBusinessService : IProductService
         await _context.Entry(product).Reference(p => p.Category).LoadAsync();
         await _context.Entry(product).Reference(p => p.Supplier).LoadAsync();
 
-        return ApiResponse<ProductDto>.Ok(MapToProductDto(product), "Cập nhật sản phẩm thành công.");
-    }
+        return ApiResponse<ProductDto>.Ok(MapToProductDto(product), "Cáº­p nháº­t sáº£n pháº©m thÃ nh cÃ´ng.");
+        }
 
     public async Task<ApiResponse<bool>> ChangeStatusAsync(int id, string status)
     {
         var product = await _context.Products.FindAsync(id);
         if (product == null)
-            return ApiResponse<bool>.Fail("Không tìm thấy sản phẩm.");
+            return ApiResponse<bool>.Fail("KhÃ´ng tÃ¬m tháº¥y sáº£n pháº©m.");
 
         if (status != "Active" && status != "Inactive")
-            return ApiResponse<bool>.Fail("Trạng thái chỉ được phép là Active hoặc Inactive.");
+            return ApiResponse<bool>.Fail("Tráº¡ng thÃ¡i chá»‰ Ä‘Æ°á»£c phÃ©p lÃ  Active hoáº·c Inactive.");
 
         product.Status = status;
         product.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return ApiResponse<bool>.Ok(true, $"Đã cập nhật trạng thái sản phẩm thành: {status}");
-    }
+        return ApiResponse<bool>.Ok(true, $"ÄÃ£ cáº­p nháº­t tráº¡ng thÃ¡i sáº£n pháº©m thÃ nh: {status
+        }");
+        }
 
     public async Task<ApiResponse<bool>> DeleteProductAsync(int id)
     {
         var product = await _context.Products.FindAsync(id);
         if (product == null)
-            return ApiResponse<bool>.Fail("Không tìm thấy sản phẩm cần xóa.");
+            return ApiResponse<bool>.Fail("KhÃ´ng tÃ¬m tháº¥y sáº£n pháº©m cáº§n xÃ³a.");
 
         _context.Products.Remove(product);
         await _context.SaveChangesAsync();
 
-        return ApiResponse<bool>.Ok(true, "Xóa sản phẩm thành công.");
-    }
+        return ApiResponse<bool>.Ok(true, "XÃ³a sáº£n pháº©m thÃ nh cÃ´ng.");
+        }
 
     private static ProductDto MapToProductDto(Product product) => new()
     {
@@ -223,4 +226,18 @@ public class ProductBusinessService : IProductService
         CreatedAt = product.CreatedAt,
         UpdatedAt = product.UpdatedAt
     };
+
+    private async Task<string> GenerateUniqueBarcodeAsync()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            var candidate = $"893{Random.Shared.NextInt64(1000000000, 9999999999)}";
+            if (!await _context.Products.AnyAsync(p => p.Barcode == candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return $"893{DateTime.UtcNow.Ticks % 10000000000:D10}";
+    }
 }

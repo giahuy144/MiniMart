@@ -1,7 +1,13 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, HostListener, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { environment } from '../../../environments/environment';
+import { AuthService } from '../../core/services/auth.service';
+import {
+  CustomerApiDto,
+  CustomerApiService,
+  InboxSendHistoryApiDto,
+} from '../../core/services/customer-api.service';
 import { BackPromotion, BackofficeDataService } from '../../core/services/backoffice-data.service';
 import {
   PromotionApiDto,
@@ -72,6 +78,8 @@ export class PromotionsComponent {
     readonly store: BackofficeDataService,
     private readonly toast: ToastService,
     private readonly promotionApi: PromotionApiService,
+    private readonly customerApi: CustomerApiService,
+    private readonly auth: AuthService,
   ) {
     if (!this.isDemoMode) {
       this.loadFromApi();
@@ -320,6 +328,260 @@ export class PromotionsComponent {
         : 'Không giới hạn',
       active: dto.isActive,
     };
+  }
+
+  readonly isAdmin = computed(() => this.auth.userRole() === 'Admin');
+  readonly isCashier = computed(() => this.auth.userRole() === 'Cashier');
+
+  readonly sendOpen = signal(false);
+  readonly sendPreviewMode = signal(false);
+  readonly sending = signal(false);
+  readonly sendError = signal('');
+  readonly sendTargetType = signal<'Customer' | 'Tier' | 'All'>('Customer');
+  readonly sendTier = signal('Vàng');
+  readonly customerSearch = signal('');
+  readonly customerSearching = signal(false);
+  readonly customerResults = signal<CustomerApiDto[]>([]);
+  readonly selectedCustomer = signal<CustomerApiDto | null>(null);
+  readonly sendPromoCode = signal('');
+  readonly sendTitle = signal('');
+  readonly sendContent = signal('');
+
+  readonly historyOpen = signal(false);
+  readonly historyLoading = signal(false);
+  readonly historyItems = signal<InboxSendHistoryApiDto[]>([]);
+
+  readonly promoDropdownOpen = signal(false);
+  readonly promoLoadError = signal('');
+
+  readonly allPromotionsForDropdown = computed(() => {
+    const now = Date.now();
+    const cashierOnly = this.isCashier() && !this.isAdmin();
+    return Array.from(this.rawById.values()).map((p) => {
+      const reasons: string[] = [];
+      if (!p.isActive) reasons.push('Đã tắt');
+      if (new Date(p.endDate).getTime() < now) reasons.push('Hết hạn');
+      else if (new Date(p.startDate).getTime() > now) reasons.push('Chưa tới hạn');
+      if (p.usedCount >= p.usageLimit) reasons.push('Hết lượt');
+      if (cashierOnly && p.allowCashierSend !== true) reasons.push('Thu ngân chưa được phép gửi');
+      return {
+        promo: p,
+        disabled: reasons.length > 0,
+        disabledReason: reasons.join(', '),
+      };
+    });
+  });
+
+  togglePromoDropdown(): void {
+    this.promoDropdownOpen.update((v) => !v);
+  }
+
+  closePromoDropdown(): void {
+    this.promoDropdownOpen.set(false);
+  }
+
+  selectPromoFromDropdown(item: { promo: PromotionApiDto; disabled: boolean }): void {
+    if (item.disabled) return;
+    this.onSendPromoChange(item.promo.code);
+    this.promoDropdownOpen.set(false);
+  }
+
+  retryLoadPromotions(): void {
+    this.promoLoadError.set('');
+    this.promotionApi.getPromotions().subscribe({
+      next: (res) => {
+        for (const p of res.data ?? []) {
+          this.rawById.set(String(p.id), p);
+        }
+      },
+      error: (err) => {
+        this.promoLoadError.set(err?.error?.message || 'Không thể tải danh sách mã giảm giá.');
+      },
+    });
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.promoDropdownOpen()) {
+      this.promoDropdownOpen.set(false);
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.promoDropdownOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (target && !target.closest('.promo-dropdown-wrapper')) {
+      this.promoDropdownOpen.set(false);
+    }
+  }
+
+  readonly sendablePromotions = computed(() => {
+    const now = Date.now();
+    const cashierOnly = this.isCashier() && !this.isAdmin();
+    return Array.from(this.rawById.values()).filter((p) => {
+      const validTime = p.isActive && new Date(p.startDate).getTime() <= now && new Date(p.endDate).getTime() >= now;
+      const hasQuota = p.usedCount < p.usageLimit;
+      const allowed = !cashierOnly || p.allowCashierSend === true;
+      return validTime && hasQuota && allowed;
+    });
+  });
+
+  readonly selectedSendPromotion = computed(() => {
+    const code = this.sendPromoCode();
+    if (!code) return null;
+    return this.sendablePromotions().find((p) => p.code === code) ?? null;
+  });
+
+  readonly canPreviewSend = computed(() => {
+    if (!this.sendPromoCode()) return false;
+    if (this.sendTargetType() === 'Customer') {
+      const cust = this.selectedCustomer();
+      if (!cust || !cust.userId) return false;
+    }
+    return true;
+  });
+
+  formatPromoDiscount(p: PromotionApiDto): string {
+    return p.discountType === 'Percentage'
+      ? `${p.discountValue}%`
+      : `${p.discountValue.toLocaleString('vi-VN')}đ`;
+  }
+
+  clearSelectedCustomer(): void {
+    this.selectedCustomer.set(null);
+    this.sendError.set('');
+  }
+
+  openSendModal(preselectedCode?: string): void {
+    this.sendError.set('');
+    this.sendPreviewMode.set(false);
+    this.sendTargetType.set('Customer');
+    this.selectedCustomer.set(null);
+    this.customerSearch.set('');
+    this.customerResults.set([]);
+    this.promoDropdownOpen.set(false);
+    const list = this.sendablePromotions();
+    const code = preselectedCode && list.some((p) => p.code === preselectedCode)
+      ? preselectedCode
+      : '';
+    this.sendPromoCode.set(code);
+    this.applyDefaultTemplate(code);
+    this.sendOpen.set(true);
+  }
+
+  searchCustomers(): void {
+    const q = this.customerSearch().trim();
+    if (!q) {
+      this.customerResults.set([]);
+      return;
+    }
+    this.customerSearching.set(true);
+    this.customerApi.getCustomers({ search: q, page: 1, pageSize: 10 }).subscribe({
+      next: (res) => {
+        this.customerSearching.set(false);
+        this.customerResults.set(res.data ?? []);
+      },
+      error: () => {
+        this.customerSearching.set(false);
+        this.customerResults.set([]);
+      },
+    });
+  }
+
+  selectCustomer(c: CustomerApiDto): void {
+    this.selectedCustomer.set(c);
+    this.sendError.set('');
+  }
+
+  onSendPromoChange(code: string): void {
+    this.sendPromoCode.set(code);
+    this.applyDefaultTemplate(code);
+  }
+
+  private applyDefaultTemplate(code: string): void {
+    const promo = Array.from(this.rawById.values()).find((p) => p.code === code);
+    if (!promo) {
+      this.sendTitle.set('Ưu đãi dành riêng cho bạn tại MiniMart');
+      this.sendContent.set('MiniMart gửi tặng bạn mã giảm giá đặc biệt cho đơn hàng tiếp theo.');
+      return;
+    }
+    const discountText = promo.discountType === 'Percentage'
+      ? `${promo.discountValue}%`
+      : `${promo.discountValue.toLocaleString('vi-VN')}đ`;
+    const endDateText = new Date(promo.endDate).toLocaleDateString('vi-VN');
+    this.sendTitle.set(`Tặng bạn mã ${promo.code} giảm ${discountText}`);
+    this.sendContent.set(
+      `MiniMart gửi tặng bạn mã ${promo.code} giảm ${discountText} cho đơn từ ${promo.minOrderAmount.toLocaleString('vi-VN')}đ (hạn dùng đến ${endDateText}).`,
+    );
+  }
+
+  goToPreview(): void {
+    this.sendError.set('');
+    if (this.sendTargetType() === 'Customer') {
+      const cust = this.selectedCustomer();
+      if (!cust) {
+        this.sendError.set('Vui lòng tìm và chọn một khách hàng.');
+        return;
+      }
+      if (!cust.userId) {
+        this.sendError.set('Khách hàng chưa có tài khoản (UserId NULL), không thể gửi vào hộp thư. Gợi ý: hãy in phiếu giảm giá cho khách.');
+        return;
+      }
+    }
+    if (!this.sendPromoCode()) {
+      this.sendError.set('Vui lòng chọn mã giảm giá hợp lệ.');
+      return;
+    }
+    if (!this.sendTitle().trim() || !this.sendContent().trim()) {
+      this.sendError.set('Vui lòng nhập đầy đủ tiêu đề và nội dung.');
+      return;
+    }
+    this.sendPreviewMode.set(true);
+  }
+
+  confirmSendInbox(): void {
+    this.sending.set(true);
+    this.sendError.set('');
+    this.customerApi.sendInboxMessage({
+      targetType: this.sendTargetType(),
+      customerId: this.sendTargetType() === 'Customer' ? this.selectedCustomer()?.id : null,
+      tier: this.sendTargetType() === 'Tier' ? this.sendTier() : null,
+      type: 'Promotion',
+      title: this.sendTitle().trim(),
+      content: this.sendContent().trim(),
+      promoCode: this.sendPromoCode(),
+    }).subscribe({
+      next: (res) => {
+        this.sending.set(false);
+        this.sendOpen.set(false);
+        this.toast.show(res.message || `Đã gửi mã ${this.sendPromoCode()} vào hộp thư.`, 'success');
+      },
+      error: (err) => {
+        this.sending.set(false);
+        this.sendPreviewMode.set(false);
+        this.sendError.set(this.extractError(err, 'Không thể gửi tin nhắn kèm mã.'));
+      },
+    });
+  }
+
+  printVoucherHint(): void {
+    this.toast.show(`Gợi ý: In phiếu mã ${this.sendPromoCode() || 'khuyến mãi'} trực tiếp tại quầy cho khách vãng lai.`, 'info');
+  }
+
+  openHistory(): void {
+    this.historyOpen.set(true);
+    this.historyLoading.set(true);
+    this.customerApi.getInboxHistory(1, 30).subscribe({
+      next: (res) => {
+        this.historyLoading.set(false);
+        this.historyItems.set(res.data?.items ?? []);
+      },
+      error: () => {
+        this.historyLoading.set(false);
+        this.historyItems.set([]);
+      },
+    });
   }
 
   private extractError(err: any, fallback: string): string {

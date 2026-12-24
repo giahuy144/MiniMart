@@ -10,6 +10,7 @@ public class CustomerDbContext : DbContext
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<PointHistory> PointHistories => Set<PointHistory>();
     public DbSet<CustomerNotification> CustomerNotifications => Set<CustomerNotification>();
+    public DbSet<CustomerInboxMessage> CustomerInboxMessages => Set<CustomerInboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -49,6 +50,24 @@ public class CustomerDbContext : DbContext
             entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
             entity.Property(e => e.Message).HasMaxLength(1000).IsRequired();
             entity.Property(e => e.CreatedAt).HasColumnType("datetime(6)");
+        });
+
+        modelBuilder.Entity<CustomerInboxMessage>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.CustomerId, e.CreatedAt });
+            entity.HasIndex(e => new { e.CustomerId, e.IsRead });
+            entity.Property(e => e.Type).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Content).HasMaxLength(2000).IsRequired();
+            entity.Property(e => e.PromoCode).HasMaxLength(50);
+            entity.Property(e => e.ReferenceId).HasMaxLength(100);
+            entity.Property(e => e.ReadAt).HasColumnType("datetime(6)");
+            entity.Property(e => e.CreatedAt).HasColumnType("datetime(6)");
+            entity.HasOne(e => e.Customer)
+                .WithMany()
+                .HasForeignKey(e => e.CustomerId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Seed initial customer corresponding to seed user customer in AuthService

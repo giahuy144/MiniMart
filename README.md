@@ -25,7 +25,7 @@
 | 4 | **Võ Thị Kiều Trang** | Thành viên | **Order Service** (Đơn hàng, chi tiết đơn, thanh toán, điều phối luồng mua hàng) |
 | 5 | **Trần Bảo Việt** | Thành viên | **Customer Service** (Khách hàng, tích điểm) & **Report Service** (Báo cáo thống kê) |
 
-- **Phụ trách cá nhân (người thực hiện nhánh này):** **Quét mã vạch (POS Barcode / Camera / Phone Scan), Hộp thư và Khuyến mãi** *(Lưu ý: tính năng Hộp thư hiện chưa có module/API hoàn chỉnh trong mã nguồn — trạng thái: **chưa hoàn thành**; phần Khuyến mãi trên màn hình `/pos` mới dừng ở mức bật/tắt ưu đãi cục bộ 5% — tích hợp API khuyến mãi & thanh toán POS thật: **chưa hoàn thành**)*.
+- **Phụ trách cá nhân (người thực hiện nhánh này):** **Quét mã vạch (POS Barcode / Camera / Phone Scan), Hộp thư khách hàng (bao gồm Admin/Thu ngân gửi tin nhắn kèm mã giảm giá) và Khuyến mãi** — xem chi tiết tại [docs/NHAT_KY.md](docs/NHAT_KY.md).
 
 ---
 

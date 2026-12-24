@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniMart.Shared.Constants;
@@ -21,6 +22,7 @@ public class PromotionsController : ControllerBase
         _context = context;
     }
 
+    [Authorize(Roles = RoleConstants.Admin)]
     [HttpPost]
     public async Task<ActionResult<ApiResponse<PromotionDto>>> CreatePromotion([FromBody] SavePromotionRequestDto request)
     {
@@ -33,6 +35,7 @@ public class PromotionsController : ControllerBase
         return CreatedAtAction(nameof(GetPromotionByCode), new { code }, ApiResponse<PromotionDto>.Ok(ToDto(promotion)));
     }
 
+    [Authorize(Roles = RoleConstants.Admin)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ApiResponse<PromotionDto>>> UpdatePromotion(int id, [FromBody] SavePromotionRequestDto request)
     {
@@ -46,6 +49,7 @@ public class PromotionsController : ControllerBase
         return Ok(ApiResponse<PromotionDto>.Ok(ToDto(promotion)));
     }
 
+    [Authorize(Roles = RoleConstants.Admin)]
     [HttpDelete("{id:int}")]
     public async Task<ActionResult<ApiResponse<bool>>> DeletePromotion(int id)
     {
@@ -58,13 +62,18 @@ public class PromotionsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<List<PromotionDto>>>> GetPromotions([FromQuery] bool? activeOnly)
+    public async Task<ActionResult<ApiResponse<List<PromotionDto>>>> GetPromotions([FromQuery] bool? activeOnly, [FromQuery] bool? cashierSendableOnly)
     {
         var query = _context.Promotions.AsQueryable();
         if (activeOnly == true)
         {
             var now = DateTime.UtcNow;
             query = query.Where(p => p.IsActive && p.StartDate <= now && p.EndDate >= now && p.UsedCount < p.UsageLimit);
+        }
+
+        if (cashierSendableOnly == true)
+        {
+            query = query.Where(p => p.AllowCashierSend);
         }
 
         var list = await query
@@ -83,7 +92,8 @@ public class PromotionsController : ControllerBase
                 EndDate = p.EndDate,
                 UsageLimit = p.UsageLimit,
                 UsedCount = p.UsedCount,
-                IsActive = p.IsActive
+                IsActive = p.IsActive,
+                AllowCashierSend = p.AllowCashierSend
             })
             .ToListAsync();
 
@@ -113,7 +123,8 @@ public class PromotionsController : ControllerBase
             EndDate = promo.EndDate,
             UsageLimit = promo.UsageLimit,
             UsedCount = promo.UsedCount,
-            IsActive = promo.IsActive
+            IsActive = promo.IsActive,
+            AllowCashierSend = promo.AllowCashierSend
         };
 
         return Ok(ApiResponse<PromotionDto>.Ok(dto));
@@ -137,6 +148,17 @@ public class PromotionsController : ControllerBase
         if (promo.UsedCount >= promo.UsageLimit)
         {
             return BadRequest(ApiResponse<CalculatePromotionResultDto>.Fail("Mã khuyến mãi đã hết lượt sử dụng."));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CustomerId))
+        {
+            var normalizedCustomerId = request.CustomerId.Trim();
+            var alreadyUsed = await _context.PromotionUsages.AnyAsync(
+                u => u.PromotionId == promo.Id && u.CustomerId == normalizedCustomerId && u.Status == "Used");
+            if (alreadyUsed)
+            {
+                return BadRequest(ApiResponse<CalculatePromotionResultDto>.Fail("Bạn đã sử dụng mã khuyến mãi này rồi."));
+            }
         }
 
         if (request.OrderTotal < promo.MinOrderAmount)
@@ -185,6 +207,12 @@ public class PromotionsController : ControllerBase
                 return BadRequest(ApiResponse<bool>.Fail("Promotion is inactive or exhausted."));
             if (await _context.PromotionUsages.AnyAsync(u => u.PromotionId == promo.Id && u.OrderId == request.OrderId && u.Status == "Used"))
                 return Conflict(ApiResponse<bool>.Fail("Promotion already recorded for this order."));
+            if (!string.IsNullOrWhiteSpace(request.CustomerId))
+            {
+                var normalizedCustomerId = request.CustomerId.Trim();
+                if (await _context.PromotionUsages.AnyAsync(u => u.PromotionId == promo.Id && u.CustomerId == normalizedCustomerId && u.Status == "Used"))
+                    return Conflict(ApiResponse<bool>.Fail("Khách hàng đã sử dụng mã khuyến mãi này rồi."));
+            }
             promo.UsedCount += 1;
             _context.PromotionUsages.Add(new PromotionUsage
             {
@@ -274,7 +302,7 @@ public class PromotionsController : ControllerBase
     {
         p.Code=code; p.Name=r.Name.Trim(); p.Description=r.Description.Trim(); p.DiscountType=r.DiscountType;
         p.DiscountValue=r.DiscountValue; p.MaxDiscountAmount=r.MaxDiscountAmount; p.MinOrderAmount=r.MinOrderAmount;
-        p.StartDate=r.StartDate.ToUniversalTime(); p.EndDate=r.EndDate.ToUniversalTime(); p.UsageLimit=r.UsageLimit; p.IsActive=r.IsActive;
+        p.StartDate=r.StartDate.ToUniversalTime(); p.EndDate=r.EndDate.ToUniversalTime(); p.UsageLimit=r.UsageLimit; p.IsActive=r.IsActive; p.AllowCashierSend=r.AllowCashierSend;
     }
-    private static PromotionDto ToDto(Promotion p) => new() { Id=p.Id, Code=p.Code, Name=p.Name, Description=p.Description, DiscountType=p.DiscountType, DiscountValue=p.DiscountValue, MaxDiscountAmount=p.MaxDiscountAmount, MinOrderAmount=p.MinOrderAmount, StartDate=p.StartDate, EndDate=p.EndDate, UsageLimit=p.UsageLimit, UsedCount=p.UsedCount, IsActive=p.IsActive };
+    private static PromotionDto ToDto(Promotion p) => new() { Id=p.Id, Code=p.Code, Name=p.Name, Description=p.Description, DiscountType=p.DiscountType, DiscountValue=p.DiscountValue, MaxDiscountAmount=p.MaxDiscountAmount, MinOrderAmount=p.MinOrderAmount, StartDate=p.StartDate, EndDate=p.EndDate, UsageLimit=p.UsageLimit, UsedCount=p.UsedCount, IsActive=p.IsActive, AllowCashierSend=p.AllowCashierSend };
 }

@@ -225,6 +225,20 @@
           }
         </nav>
         <div class="account">
+          @if (auth.userRole() === 'Customer') {
+            <a
+              routerLink="/notifications"
+              routerLinkActive="active"
+              class="inbox-icon-link"
+              title="Hộp thư"
+              aria-label="Hộp thư"
+            >
+              <app-icon name="mail" [size]="20" />
+              @if (unreadInboxCount() > 0) {
+                <span class="inbox-badge">{{ unreadInboxCount() }}</span>
+              }
+            </a>
+          }
           <span class="account-info">{{ auth.fullName() }} · {{ roleLabel() }}</span>
           <span class="account-role-mobile">{{ roleLabel() }}</span>
           <button class="mm-btn mm-btn-primary" type="button" (click)="auth.logout()">Đăng xuất</button>
