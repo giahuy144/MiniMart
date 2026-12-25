@@ -57,7 +57,19 @@ using (var scope = app.Services.CreateScope())
             context.Database.EnsureCreated();
         else
         {
-            context.Database.Migrate();
+            // Một số MySQL/WAMP mặc định default_storage_engine=MyISAM, khiến bảng do migration
+            // tạo ra không nhận được khóa ngoại (InnoDB mới hỗ trợ FK). Giữ connection mở và đặt
+            // session dùng InnoDB trước khi Migrate để mọi bảng mới đều là InnoDB.
+            context.Database.OpenConnection();
+            try
+            {
+                context.Database.ExecuteSqlRaw("SET SESSION default_storage_engine = InnoDB;");
+                context.Database.Migrate();
+            }
+            finally
+            {
+                context.Database.CloseConnection();
+            }
             try
             {
                 await context.Database.ExecuteSqlRawAsync(
