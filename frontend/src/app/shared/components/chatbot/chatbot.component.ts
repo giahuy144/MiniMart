@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
-import { CartService } from '../../../core/services/cart.service';
+import { ChatbotApiService } from '../../../core/services/chatbot-api.service';
 
 interface ChatMessage {
   sender: 'bot' | 'user';
@@ -31,11 +31,16 @@ interface ChatMessage {
                 <div class="chat-bubble">{{ msg.text }}</div>
               </div>
             }
+            @if (isSending()) {
+              <div class="chat-msg bot">
+                <div class="chat-bubble chat-typing">Đang trả lời...</div>
+              </div>
+            }
           </div>
 
           <div class="chat-suggestions">
             @for (q of quickSuggestions(); track q) {
-              <button type="button" class="chip" (click)="sendQuery(q)">{{ q }}</button>
+              <button type="button" class="chip" (click)="sendQuery(q)" [disabled]="isSending()">{{ q }}</button>
             }
           </div>
 
@@ -47,8 +52,15 @@ interface ChatMessage {
               [(ngModel)]="draft"
               name="chatDraft"
               aria-label="Nhập câu hỏi"
+              [disabled]="isSending()"
             />
-            <button type="submit" class="mm-btn mm-btn-primary chat-send" [disabled]="!draft.trim()">Gửi</button>
+            <button
+              type="submit"
+              class="mm-btn mm-btn-primary chat-send"
+              [disabled]="!draft.trim() || isSending()"
+            >
+              {{ isSending() ? 'Đang trả lời' : 'Gửi' }}
+            </button>
           </form>
         </section>
       }
@@ -82,12 +94,14 @@ interface ChatMessage {
     .chat-msg { display: flex; }
     .chat-msg.user { justify-content: flex-end; }
     .chat-msg.bot { justify-content: flex-start; }
-    .chat-bubble { max-width: 85%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; }
+    .chat-bubble { max-width: 85%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; white-space: pre-line; }
     .chat-msg.bot .chat-bubble { background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); }
     .chat-msg.user .chat-bubble { background: var(--color-primary); color: #fff; }
+    .chat-typing { color: var(--text-muted); font-style: italic; }
     .chat-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border-color); background: var(--bg-surface); }
     .chip { padding: 4px 10px; border: 1px solid var(--color-primary-border); border-radius: 999px; background: var(--bg-subtle); color: var(--color-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
     .chip:hover { background: var(--color-primary-soft); }
+    .chip:disabled { opacity: 0.55; cursor: default; }
     .chat-input-row { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border-color); background: var(--bg-surface); }
     .chat-input { min-height: 38px; padding: 6px 10px; }
     .chat-send { min-height: 38px; padding: 0 14px; white-space: nowrap; }
@@ -95,6 +109,7 @@ interface ChatMessage {
 })
 export class ChatbotComponent {
   readonly isOpen = signal(false);
+  readonly isSending = signal(false);
   readonly messages = signal<ChatMessage[]>([
     { sender: 'bot', text: 'Xin chào! Tôi là trợ lý MiniMart. Bạn cần hỗ trợ gì hôm nay?' },
   ]);
@@ -103,19 +118,19 @@ export class ChatbotComponent {
   readonly quickSuggestions = computed(() => {
     switch (this.auth.userRole()) {
       case 'Cashier':
-        return ['Phím tắt POS', 'Tìm khách thành viên', 'Tra cứu sản phẩm'];
+        return ['Tìm sữa tươi', 'Nước ngọt dưới 15000', 'Sản phẩm ID 3 còn hàng không?'];
       case 'Stockkeeper':
-        return ['Xem hàng sắp hết', 'Cách tạo phiếu nhập kho'];
+        return ['Có nước mắm nào bán không?', 'Sản phẩm ID 2 còn hàng không?', 'Có khuyến mãi nào không?'];
       case 'Admin':
-        return ['Xem báo cáo hôm nay', 'Kiểm tra tồn kho', 'Mở quầy POS'];
+        return ['Tìm mì gói dưới 10.000đ', 'Cho xem vài món bánh kẹo', 'Chương trình khuyến mãi đang chạy'];
       default:
-        return ['Tra sản phẩm', 'Kiểm tra giỏ hàng', 'Chính sách giao hàng', 'Xem đơn hàng'];
+        return ['Tìm sữa tươi', 'Nước ngọt dưới 15000', 'Có khuyến mãi nào không?'];
     }
   });
 
   constructor(
     private readonly auth: AuthService,
-    private readonly cart: CartService,
+    private readonly chatbotApi: ChatbotApiService,
   ) {}
 
   toggleOpen(): void {
@@ -124,49 +139,35 @@ export class ChatbotComponent {
 
   onSend(): void {
     const text = this.draft.trim();
-    if (!text) return;
+    if (!text || this.isSending()) return;
     this.draft = '';
     this.sendQuery(text);
   }
 
   sendQuery(query: string): void {
-    const reply = this.buildReply(query);
-    this.messages.update((list) => [
-      ...list,
-      { sender: 'user', text: query },
-      { sender: 'bot', text: reply },
-    ]);
-  }
-
-  private buildReply(raw: string): string {
-    const q = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (q.includes('gio hang')) {
-      const count = this.cart.itemCount();
-      return count > 0
-        ? `Giỏ hàng của bạn hiện có ${count} sản phẩm với tạm tính ${this.cart.subtotal().toLocaleString('vi-VN')}₫. Bạn có thể vào mục "Giỏ hàng" để xem chi tiết.`
-        : 'Giỏ hàng của bạn đang trống. Hãy chọn sản phẩm ở trang "Sản phẩm" để thêm vào giỏ nhé.';
-    }
-    if (q.includes('san pham') || q.includes('tim')) {
-      return 'Bạn có thể vào mục "Sản phẩm", dùng ô tìm kiếm hoặc lọc theo danh mục (Đồ uống, Bánh tươi, Đồ ăn liền, Gia vị, Trái cây).';
-    }
-    if (q.includes('giao hang') || q.includes('van chuyen')) {
-      return 'MiniMart miễn phí giao hàng cho đơn từ 300.000₫. Phí giao hàng cụ thể được hiển thị khi đặt hàng.';
-    }
-    if (q.includes('don hang')) {
-      return 'Bạn có thể theo dõi trạng thái các đơn đã đặt tại mục "Đơn hàng" trên thanh điều hướng.';
-    }
-    if (q.includes('phim tat') || q.includes('pos')) {
-      return 'Phím tắt POS: F2 (Tìm mặt hàng), F4 (Khách thành viên), F7 (Khuyến mãi), F9 (Thanh toán & In hóa đơn).';
-    }
-    if (q.includes('thanh vien')) {
-      return 'Tại quầy POS, nhập số điện thoại khách hàng ở khung bên phải rồi bấm "Tìm" để áp dụng ưu đãi hạng thành viên.';
-    }
-    if (q.includes('kho') || q.includes('nhap') || q.includes('sap het')) {
-      return 'Vào mục "Tồn kho", lọc theo "Chỉ hàng sắp hết" hoặc "Hết hàng", sau đó bấm "Nhập kho" / "Nhập khẩn cấp" để tạo phiếu nhập.';
-    }
-    if (q.includes('bao cao') || q.includes('doanh thu')) {
-      return 'Mục "Báo cáo" hiển thị doanh thu, số hóa đơn, chiết khấu và mặt hàng bán chạy nhất trong ngày.';
-    }
-    return 'Tôi đã ghi nhận câu hỏi của bạn. Bạn có thể chọn nhanh các gợi ý bên dưới hoặc dùng thanh menu để chuyển tới chức năng cần thiết.';
+    const text = query.trim();
+    if (!text || this.isSending()) return;
+    this.messages.update((list) => [...list, { sender: 'user', text }]);
+    this.isSending.set(true);
+    this.chatbotApi.ask(text).subscribe({
+      next: (res) => {
+        const answer =
+          res.success && res.data?.answer
+            ? res.data.answer
+            : res.message || 'Xin lỗi, trợ lý chưa có câu trả lời.';
+        this.messages.update((list) => [...list, { sender: 'bot', text: answer }]);
+        this.isSending.set(false);
+      },
+      error: () => {
+        this.messages.update((list) => [
+          ...list,
+          {
+            sender: 'bot',
+            text: 'Chưa kết nối được trợ lý AI local. Hãy chạy "python chatbot-lab/chatbot_api.py --port 5099" rồi thử lại.',
+          },
+        ]);
+        this.isSending.set(false);
+      },
+    });
   }
 }
