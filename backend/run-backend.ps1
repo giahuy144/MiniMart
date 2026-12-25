@@ -52,6 +52,23 @@ $previousProvider = $env:Database__Provider
 
 try {
     $env:Database__Provider = $DatabaseProvider
+
+    # Build tung service mot lan truoc khi khoi chay de tranh 8 tien trinh dotnet run
+    # build song song (co the tranh chap file/build lam mot service khong len).
+    foreach ($service in $services) {
+        if (Test-LocalPort $service.Port) {
+            continue
+        }
+        $projectDir = Join-Path $PSScriptRoot $service.Path
+        $projectFile = Join-Path $projectDir ("{0}.csproj" -f (Split-Path $service.Path -Leaf))
+        Write-Host "Dang build $($service.Name)..."
+        & dotnet build $projectFile --nologo --verbosity quiet
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Build that bai: $($service.Name) ($projectFile)" -ForegroundColor Red
+            exit 1
+        }
+    }
+
     foreach ($service in $services) {
         if (Test-LocalPort $service.Port) {
             Write-Host "Port $($service.Port) da co service lang nghe; bo qua $($service.Name)." -ForegroundColor Yellow
@@ -61,7 +78,7 @@ try {
         $workingDirectory = Join-Path $PSScriptRoot $service.Path
         $stdout = Join-Path $logDirectory "$($service.Port)-stdout.log"
         $stderr = Join-Path $logDirectory "$($service.Port)-stderr.log"
-        $process = Start-Process -FilePath "dotnet" -ArgumentList "run" -WorkingDirectory $workingDirectory -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+        $process = Start-Process -FilePath "dotnet" -ArgumentList @("run", "--no-build") -WorkingDirectory $workingDirectory -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
         Write-Host "Da khoi chay $($service.Name) (port $($service.Port), PID $($process.Id))."
     }
 }
@@ -86,6 +103,18 @@ if ($failed.Count -eq 0) {
 } else {
     Write-Host "Chua san sang: $(( $failed | ForEach-Object { "$($_.Name) : $($_.Port)" }) -join ', ')" -ForegroundColor Red
     Write-Host "Xem log tai: $logDirectory" -ForegroundColor Yellow
+    foreach ($service in $failed) {
+        foreach ($stream in @("stderr", "stdout")) {
+            $logFile = Join-Path $logDirectory "$($service.Port)-$stream.log"
+            if (Test-Path $logFile) {
+                $tail = @(Get-Content $logFile -Tail 15 -ErrorAction SilentlyContinue)
+                if ($tail.Count -gt 0) {
+                    Write-Host "--- $($service.Name) ($($service.Port)) $stream ---" -ForegroundColor DarkYellow
+                    $tail | ForEach-Object { Write-Host $_ }
+                }
+            }
+        }
+    }
     exit 1
 }
 
@@ -94,4 +123,3 @@ if ($DatabaseProvider -eq "InMemory") {
 }
 Write-Host "Gateway: http://localhost:5000"
 Write-Host "Logs: $logDirectory"
-
