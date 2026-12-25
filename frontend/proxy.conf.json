@@ -4,5 +4,11 @@
     "secure": false,
     "changeOrigin": true,
     "logLevel": "warn"
+  },
+  "/chatbot-api": {
+    "target": "http://localhost:5099",
+    "secure": false,
+    "changeOrigin": true,
+    "logLevel": "warn"
   }
 }
