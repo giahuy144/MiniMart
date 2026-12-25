@@ -12,6 +12,7 @@
 - **Backend:** `.NET 9`, `ASP.NET Core Web API`, `Ocelot` (API Gateway), `Entity Framework Core` (`Pomelo.EntityFrameworkCore.MySql` & `InMemory`), `JWT Bearer Authentication`, `Swagger / OpenAPI`, `xUnit` (unit test).
 - **Database:** `MySQL` (mô hình Database-per-service).
 - **Frontend:** `Angular 21` (Standalone Components, Signals), `TypeScript`, `SCSS`, `@zxing/browser` & `@zxing/library` (giải mã barcode/QR đa nền tảng iOS & Android), `qrcode` (tạo mã QR ghép nối điện thoại), `Vitest` (unit test).
+- **Chatbot AI local (thử nghiệm):** `Python 3` + `Ollama` (`qwen3.5:4b`), HTTP bridge nội bộ gọi API Gateway chỉ đọc cho sản phẩm, tồn kho và khuyến mãi (chi tiết mục 13).
 
 ---
 
@@ -223,3 +224,142 @@ npm start
   ```
 - **Phân trang (`PagedResponse<T>`):** `?page=1&pageSize=20`.
 - **Cơ chế hoàn tác phân tán (Rollback):** Khi tạo đơn hàng lỗi sau bước trừ tồn kho, `OrderService` tự động gửi yêu cầu bù trừ (`POST /api/inventory/rollback`) để bảo toàn tính nhất quán dữ liệu giữa các microservices.
+
+---
+
+## 13. Trợ lý ảo MiniMart (Chatbot AI local với Ollama)
+
+Chatbot là thành phần **thử nghiệm, chỉ đọc dữ liệu** (không ghi database), dùng model local qua **Ollama** kết hợp API Gateway để trả lời câu hỏi về sản phẩm, tồn kho và khuyến mãi. Toàn bộ mã nguồn thử nghiệm nằm trong `chatbot-lab/`.
+
+### 13.1. Thành phần & tệp chính
+
+| Thành phần | Đường dẫn | Vai trò |
+| :--- | :--- | :--- |
+| Logic chatbot | `chatbot-lab/chatbot_lab.py` | Chuẩn hoá câu hỏi, gợi ý tìm kiếm, gọi Ollama, gọi tool đọc API Gateway, trả lời bằng template |
+| HTTP bridge | `chatbot-lab/chatbot_api.py` | Cầu nối HTTP tạm cho UI gọi `chatbot_lab.ask_once()` (mặc định `127.0.0.1:5099`) |
+| Kiểm thử | `chatbot-lab/test_chatbot_lab.py` | 20 unit test cho logic tìm kiếm, xử lý câu hỏi và template |
+| Kết quả benchmark | `chatbot-lab/results/*.json`, `*.md` | Lưu kết quả chạy 40 câu kiểm thử trước/sau khi tinh chỉnh |
+| Service frontend | `frontend/src/app/core/services/chatbot-api.service.ts` | Gọi `POST /chatbot-api/chat` |
+| Giao diện chat | `frontend/src/app/shared/components/chatbot/chatbot.component.ts` | Nút nổi góc dưới bên phải, cửa sổ chat, gợi ý nhanh theo vai trò |
+| Proxy dev | `frontend/proxy.conf.json` | Chuyển `/chatbot-api` → `http://localhost:5099` |
+
+### 13.2. Luồng hoạt động
+
+```text
+ChatbotComponent (Angular)
+        │ POST /chatbot-api/chat { "message": "..." }
+        ▼
+Angular dev proxy (/chatbot-api -> localhost:5099)
+        ▼
+chatbot_api.py (HTTP bridge)
+        ▼
+chatbot_lab.ask_once(question)
+        ├─ Gợi ý tìm kiếm từ tên sản phẩm / danh mục / từ đồng nghĩa
+        ├─ Gọi Ollama local (qwen3.5:4b) — tối đa 1 lần/câu
+        ├─ Tool chỉ đọc qua API Gateway (http://localhost:5000):
+        │    search_products, check_stock, get_promotions
+        └─ Trả lời bằng template (kết quả sản phẩm / tồn kho / khuyến mãi)
+```
+
+- **Tìm kiếm thông minh:** Nhận diện loại hàng từ tên sản phẩm, mô tả danh mục và cụm đồng nghĩa (ví dụ `mì gói`, `nước ngọt`, `sữa tươi`), hỗ trợ lọc giá tối đa (`dưới 20.000đ`), câu hỏi dạng **"A hay B"** được tìm riêng rồi gộp kết quả, chuẩn hoá `redbull`/`red bull`.
+- **Giới hạn gọi model:** Mỗi câu hỏi chỉ gọi model tối đa **1 lần**; câu hỏi ngoài phạm vi hoặc nhạy cảm được từ chối bằng template, không gọi model.
+- **Tồn kho & khuyến mãi:** Khi câu hỏi có ý định kiểm tra tồn kho sau khi tìm sản phẩm, code tự gọi `check_stock` cho từng sản phẩm thay vì để model gọi lặp. `get_promotions` lấy chương trình đang hoạt động.
+- **Không bịa dữ liệu:** Kết quả sản phẩm, tồn kho, khuyến mãi và câu từ chối đều được định dạng bằng template cố định; model chỉ hỗ trợ phân tích câu hỏi/chọn tool.
+- **Giao diện theo vai trò:** Gợi ý câu hỏi nhanh thay đổi theo vai trò đăng nhập (Admin / Cashier / Stockkeeper / khách); khi đang chờ trả lời hiển thị "Đang trả lời..." và khoá nút gửi; nếu bridge chưa chạy sẽ báo lỗi kèm hướng dẫn.
+
+### 13.3. Biến môi trường
+
+| Biến | Mặc định | Mô tả |
+| :--- | :--- | :--- |
+| `OLLAMA_URL` | `http://localhost:11434` | Địa chỉ Ollama local |
+| `OLLAMA_MODEL` | `qwen3.5:4b` | Model dùng cho chatbot |
+| `OLLAMA_NUM_CTX` | `8192` | Context window của model (benchmark 40/40 dùng `4096`) |
+| `OLLAMA_KEEP_ALIVE` | `30m` | Thời gian giữ model trong bộ nhớ |
+| `GATEWAY_URL` | `http://localhost:5000` | Địa chỉ API Gateway |
+| `MINIMART_TOKEN` | *(trống)* | JWT Admin/Cashier để gọi `/api/inventory/stock/{id}` và `/api/promotions` |
+| `CHATBOT_API_HOST` | `127.0.0.1` | Host bridge `chatbot_api.py` |
+| `CHATBOT_API_PORT` | `5099` | Port bridge `chatbot_api.py` |
+
+> `MINIMART_TOKEN` chỉ cần cho câu hỏi tồn kho (`check_stock`) và khuyến mãi (`get_promotions`). Có thể lấy JWT bằng cách đăng nhập tài khoản Admin/Cashier trên UI rồi copy `minimart_token` trong `localStorage`, sau đó đặt biến môi trường trước khi chạy bridge.
+
+### 13.4. Cách chạy thử Chatbot
+
+**Bước 1 — Khởi động Backend (cổng 5000–5004):** làm theo mục 8.1 (tối thiểu `ApiGateway`, `ProductService`, `InventoryService`, `PromotionService`).
+
+**Bước 2 — Cài Ollama và tải model (nếu chưa có):**
+```powershell
+ollama pull qwen3.5:4b
+```
+
+**Bước 3 — Chạy HTTP bridge (cửa sổ PowerShell 1):**
+```powershell
+$env:MINIMART_TOKEN = "<JWT_ADMIN_OR_CASHIER>"   # tuỳ chọn, cần cho tồn kho/khuyến mãi
+$env:OLLAMA_MODEL = "qwen3.5:4b"
+$env:OLLAMA_NUM_CTX = "4096"
+python chatbot-lab/chatbot_api.py --port 5099
+```
+
+**Bước 4 — Chạy Frontend (cửa sổ PowerShell 2):**
+```powershell
+cd frontend
+npm start
+```
+
+Mở `http://localhost:4200`, đăng nhập (có thể dùng nút **Đăng nhập nhanh** ở trang `/login`) rồi bấm nút chatbot ở góc dưới bên phải.
+
+Kiểm tra bridge bằng tay:
+```powershell
+Invoke-RestMethod http://localhost:5099/chatbot-api/health
+Invoke-RestMethod -Method Post -Uri http://localhost:5099/chatbot-api/chat `
+  -ContentType "application/json; charset=utf-8" `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes('{"message":"Tìm sữa tươi"}'))
+```
+
+### 13.5. API của HTTP bridge
+
+| Method | Endpoint | Body | Kết quả |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/chatbot-api/health` | — | Thông tin model, Ollama URL, Gateway URL |
+| `POST` | `/chatbot-api/chat` | `{"message": "..."}` (tối đa 1000 ký tự) | `ApiResponse` với `data: { answer, elapsed_s, tools }` |
+
+Ví dụ phản hồi:
+```json
+{
+  "success": true,
+  "message": "OK",
+  "data": {
+    "answer": "Tìm thấy ...",
+    "elapsed_s": 11.3,
+    "tools": ["search_products"]
+  },
+  "errors": null
+}
+```
+
+### 13.6. Kiểm thử & kết quả
+
+```powershell
+# Unit test logic chatbot (không cần Ollama/DB) — 20/20
+python -m unittest discover -s chatbot-lab -v
+
+# Chạy 40 câu kiểm thử tiếng Việt (cần Ollama + backend) — ghi kết quả vào chatbot-lab/results/
+python chatbot-lab/chatbot_lab.py
+
+# Kiểm tra nhanh phần làm sạch dữ liệu
+python chatbot-lab/chatbot_lab.py --selftest-sanitize
+```
+
+Kết quả gần nhất (model `qwen3.5:4b`, `OLLAMA_NUM_CTX=4096`, bộ 40 câu):
+- **40/40 câu đạt** — tổng **622.22 giây**
+- Nhóm 1–20: **20/20** (273.50s) • Nhóm 21–30: **10/10** (175.06s) • Nhóm 31–40: **10/10** (173.66s)
+- File: `chatbot-lab/results/benchmark_qwen3.5_4b_20261225_121215.json` và `.md`
+- Trước khi tinh chỉnh: 38/40 (748.55s) — `chatbot-lab/results/benchmark_qwen3.5_4b_20261225_111356.json`
+- Unit test Python: **20/20**; frontend: build thành công, `ng test` **132/132** test pass.
+
+### 13.7. Lưu ý
+
+- `chatbot_api.py` là **bridge local phục vụ phát triển/thử nghiệm**, không dùng cho production (không có xác thực riêng, CORS mở).
+- Chatbot chỉ đọc dữ liệu, không tạo/sửa/xoá sản phẩm, tồn kho, đơn hàng hay khuyến mãi.
+- Mỗi câu hỏi được xử lý độc lập (bridge không lưu lịch sử hội thoại nhiều lượt); UI chỉ hiển thị lịch sử trong phiên hiện tại.
+- Cần Ollama và API Gateway đang chạy; nếu `MINIMART_TOKEN` hết hạn, câu hỏi tồn kho/khuyến mãi sẽ không lấy được dữ liệu.
+- Chi tiết cấu hình phần cứng, khuyến nghị model và cách chạy benchmark xem thêm tại `chatbot-lab/README.md`.
