@@ -264,3 +264,12 @@ public class ImportReceiptDetailDto
     public int Quantity { get; set; }
     public decimal ImportPrice { get; set; }
 }
+
+/// <summary>Thông tin tồn kho và ưu đãi cận date tối thiểu dành cho giao diện khách hàng.</summary>
+public sealed record PublicProductAvailabilityResponse(
+    int ProductId,
+    int AvailableQuantity,
+    bool InStock,
+    int DiscountPercent,
+    int DiscountQuantity,
+    DateTimeOffset? EarliestExpiryDate);

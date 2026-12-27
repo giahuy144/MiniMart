@@ -1,4 +1,4 @@
-import { Component, HostListener, computed, signal } from '@angular/core';
+import { Component, HostListener,OnDestroy, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -11,8 +11,9 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
 import { ToastService } from '../../../core/services/toast.service';
 import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
 import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
-import { InventoryApiService, StockBatchApiDto } from '../../../core/services/inventory-api.service';
+import { InventoryApiService, PublicProductAvailabilityApiDto } from '../../../core/services/inventory-api.service';
 import { environment } from '../../../../environments/environment';
+import { PromotionApiDto, PromotionApiService } from '../../../core/services/promotion-api.service';
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
   'Tất cả': 'grid',
@@ -38,7 +39,7 @@ const CATEGORY_ICON_MAP: Record<string, string> = {
   templateUrl: './product-list.component.html',
   styleUrls: ['./product-list.component.scss'],
 })
-export class ProductListComponent {
+export class ProductListComponent implements OnDestroy {
   readonly search = signal('');
   readonly selectedCategory = signal('Tất cả');
   readonly addedProduct = signal('');
@@ -156,8 +157,23 @@ export class ProductListComponent {
     return product.imageUrl ? [product.imageUrl] : [];
   }
 
+  isOutOfStock(product: StoreProduct): boolean {
+    return product.stockQuantity !== undefined && product.stockQuantity <= 0;
+  }
+
+  daysUntilExpiry(expiryDate?: string | null): number | null {
+    if (!expiryDate) return null;
+    const diff = new Date(expiryDate).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0);
+    return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  }
+
   changeDetailQty(delta: number): void {
-    this.detailQty.update((q) => Math.max(1, q + delta));
+    const selected = this.selectedProduct();
+    const max =
+      selected?.stockQuantity !== undefined && selected.stockQuantity > 0
+        ? selected.stockQuantity
+        : Number.POSITIVE_INFINITY;
+    this.detailQty.update((q) => Math.min(max, Math.max(1, q + delta)));
   }
 
   addDetailToCart(product: StoreProduct): void {
@@ -174,8 +190,37 @@ export class ProductListComponent {
   readonly isBackoffice = computed(() => ['Admin', 'Cashier'].includes(this.auth.userRole()));
   readonly isDemoMode = environment.demoMode;
   readonly isLoadingApi = signal(false);
+  readonly apiError = signal('');
   readonly apiProducts = signal<StoreProduct[]>([]);
-  readonly urgentExpiryOffers = computed(() => this.apiProducts().filter((product) => (product.discountPercent ?? 0) >= 50));
+  readonly expiryOffers = computed(() =>
+    this.apiProducts()
+      .filter((product) => (product.discountPercent ?? 0) > 0)
+      .sort((a, b) => (b.discountPercent ?? 0) - (a.discountPercent ?? 0)),
+  );
+  readonly urgentExpiryOffers = computed(() =>
+    this.expiryOffers().filter((product) => (product.discountPercent ?? 0) >= 50),
+  );
+
+  //signal khuyến mãi & bộ lọc cận date
+  readonly activePromotions = signal<PromotionApiDto[]>([]);
+  readonly copiedPromoCode = signal('');
+  readonly onlyExpiryDeals = signal(false);
+
+  readonly customerSortBy = signal<'default' | 'price-asc' | 'price-desc' | 'name' | 'deals'>('default');
+  readonly heroSlide = signal(0);
+  readonly heroPaused = signal(false);
+  private readonly heroSlideCount = 3;
+  private heroTimer?: ReturnType<typeof setInterval>;
+
+  readonly hasActiveCustomerFilters = computed(
+    () =>
+      !!this.search().trim() ||
+      this.selectedCategory() !== 'Tất cả' ||
+      this.onlyExpiryDeals() ||
+      this.customerSortBy() !== 'default',
+  );
+
+
   readonly sortBy = signal<'default' | 'price' | 'name'>('default');
   readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
@@ -199,18 +244,28 @@ export class ProductListComponent {
     return chips;
   });
 
-  readonly filteredProducts = computed(() => {
+    readonly filteredProducts = computed(() => {
     const source = !this.isDemoMode ? this.apiProducts() : this.products();
     const q = this.normalizeCompare(this.search());
     const sel = this.normalizeCompare(this.selectedCategory());
-    return source.filter((p) => {
+    const onlyDeals = this.onlyExpiryDeals();
+    const list = source.filter((p) => {
+      if (p.status && p.status.toLowerCase() !== 'active') return false;
+      if (onlyDeals && !(p.discountPercent && p.discountPercent > 0)) return false;
       const cat = this.normalizeCompare(p.category || 'Chưa phân loại');
       const catMatch = sel === this.normalizeCompare('Tất cả') || cat === sel;
-      const qMatch = !q || this.normalizeCompare(`${p.name} ${p.category}`).includes(q);
+      const qMatch = !q || this.normalizeCompare(`${p.name} ${p.category} ${p.sku ?? ''} ${p.barcode ?? ''}`).includes(q);
       return catMatch && qMatch;
     });
+    const sort = this.customerSortBy();
+    if (sort === 'price-asc') return [...list].sort((a, b) => (a.discountPrice ?? a.price) - (b.discountPrice ?? b.price));
+    if (sort === 'price-desc') return [...list].sort((a, b) => (b.discountPrice ?? b.price) - (a.discountPrice ?? a.price));
+    if (sort === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    if (sort === 'deals') return [...list].sort((a, b) => (b.discountPercent ?? 0) - (a.discountPercent ?? 0));
+    return list;
   });
 
+  
   private normalizeCompare(value: string): string {
     return (value || '')
       .trim()
@@ -244,19 +299,104 @@ export class ProductListComponent {
     private readonly productApi: ProductApiService,
     private readonly catalogFacade: CatalogFacadeService,
     private readonly inventoryApi: InventoryApiService,
+    private readonly promotionApi: PromotionApiService,
   ) {
     if (!this.isDemoMode) {
       this.loadBackofficeProducts();
+      if (this.auth.isLoggedIn()) {
+        this.loadActivePromotions();
+      }
+    }
+    this.heroTimer = setInterval(() => {
+      if (!this.heroPaused()) {
+        this.heroSlide.update((v) => (v + 1) % this.heroSlideCount);
+      }
+    }, 5000);
+  }
+
+  retryLoadProducts(): void {
+    this.catalogFacade.invalidate();
+    this.loadBackofficeProducts();
+  }
+
+      private loadActivePromotions(): void {
+    this.promotionApi.getPromotions(true).subscribe({
+      next: (res) => {
+        if (res.success && Array.isArray(res.data)) {
+          this.activePromotions.set(res.data);
+        }
+      },
+      error: () => {
+        // Không làm phiền khách nếu dịch vụ khuyến mãi tạm gián đoạn
+      },
+    });
+  }
+
+  promoHeadline(promo: PromotionApiDto): string {
+    const type = String(promo.discountType || '').toLowerCase();
+    if (type.includes('percent')) {
+      return `Giảm ${promo.discountValue}%`;
+    }
+    return `Giảm ${this.money(promo.discountValue)}`;
+  }
+
+  promoCondition(promo: PromotionApiDto): string {
+    const min = promo.minOrderAmount > 0 ? `Đơn từ ${this.money(promo.minOrderAmount)}` : 'Mọi đơn hàng';
+    const max = promo.maxDiscountAmount && promo.maxDiscountAmount > 0
+      ? ` · tối đa ${this.money(promo.maxDiscountAmount)}`
+      : '';
+    return `${min}${max}`;
+  }
+
+  isPromoAlmostGone(promo: PromotionApiDto): boolean {
+    return promo.usageLimit > 0 && promo.usageLimit - promo.usedCount <= 10;
+  }
+
+  copyPromoCode(code: string): void {
+    const clean = code.trim().toUpperCase();
+    navigator.clipboard?.writeText(clean).catch(() => undefined);
+    this.copiedPromoCode.set(clean);
+    this.toast.show(`Đã sao chép mã ${clean}.`, 'success', 2000);
+    setTimeout(() => {
+      if (this.copiedPromoCode() === clean) this.copiedPromoCode.set('');
+    }, 2000);
+  }
+
+  toggleExpiryDealsFilter(): void {
+    this.onlyExpiryDeals.update((v) => !v);
+    if (this.onlyExpiryDeals()) {
+      this.selectedCategory.set('Tất cả');
     }
   }
+
+  toggleExpiryDealsFilterAndScroll(): void {
+    this.toggleExpiryDealsFilter();
+    this.scrollToCatalog();
+  }
+
   private loadBackofficeProducts(): void {
     this.isLoadingApi.set(true);
+    this.apiError.set('');
     this.catalogFacade.load(false, this.isBackoffice()).subscribe({
       next: (items) => {
+        const facadeError = this.catalogFacade.error();
+        if (facadeError) {
+          this.apiError.set(facadeError);
+          this.isLoadingApi.set(false);
+          this.toast.show(facadeError, 'danger');
+          return;
+        }
+
         const mapped: StoreProduct[] = items
           .filter((p) => !p.missingInProduct)
           .map((p) => ({
             id: String(p.id),
+            productId: p.id,
+            sku: p.sku,
+            barcode: p.barcode,
+            categoryId: p.categoryId,
+            status: p.status,
+            stockQuantity: p.quantity ?? undefined,
             name: p.name,
             category: p.category,
             price: p.price,
@@ -267,9 +407,8 @@ export class ProductListComponent {
             description: p.description || '',
           }));
         this.apiProducts.set(mapped);
-        if (this.auth.isLoggedIn()) {
-          this.loadExpiryOffers();
-        }
+        this.loadPublicAvailability();
+
         // Nếu danh mục đang chọn không còn tồn tại trong dữ liệu thật thì tự quay về "Tất cả"
         if (this.selectedCategory() !== 'Tất cả') {
           const sel = this.normalizeCompare(this.selectedCategory());
@@ -283,46 +422,46 @@ export class ProductListComponent {
         this.isLoadingApi.set(false);
       },
       error: (err) => {
+        const msg = err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.';
+        this.apiError.set(msg);
         this.isLoadingApi.set(false);
-        this.toast.show(err?.error?.message || 'Không thể tải danh sách sản phẩm từ máy chủ.', 'danger');
+        this.toast.show(msg, 'danger');
       },
     });
   }
 
-  private loadExpiryOffers(): void {
-    this.inventoryApi.getExpiringBatches(30).subscribe({
+  private loadPublicAvailability(): void {
+    this.inventoryApi.getPublicAvailability().subscribe({
       next: (response) => {
-        if (!response.success || !response.data) {
-          this.toast.show(response.message || 'Không thể tải ưu đãi cận hạn sử dụng.', 'warning');
-          return;
-        }
+        if (!response.success || !response.data) return;
 
-        const offers = new Map<number, StockBatchApiDto[]>();
-        for (const batch of response.data) {
-          if (batch.remainingQuantity <= 0 || !batch.expiryDate) continue;
-          const productBatches = offers.get(batch.productId) ?? [];
-          productBatches.push(batch);
-          offers.set(batch.productId, productBatches);
-        }
+        const mapById = new Map<number, PublicProductAvailabilityApiDto>(
+          response.data.map((x) => [x.productId, x]),
+        );
 
-        this.apiProducts.update((products) => products.map((product) => {
-          const batches = offers.get(Number(product.id)) ?? [];
-          if (batches.length === 0) return product;
-          const highestDiscount = Math.max(...batches.map((batch) => batch.discountPercent));
-          const discountedBatches = batches.filter((batch) => batch.discountPercent === highestDiscount);
-          const earliestExpiry = discountedBatches
-            .map((batch) => batch.expiryDate!)
-            .sort()[0];
-          return {
-            ...product,
-            discountPercent: highestDiscount,
-            discountQuantity: discountedBatches.reduce((total, batch) => total + batch.remainingQuantity, 0),
-            discountPrice: Math.round(product.price * (100 - highestDiscount) / 100),
-            expiryDate: earliestExpiry,
-          };
-        }));
+        this.apiProducts.update((products) =>
+          products.map((product) => {
+            const avail = mapById.get(Number(product.id));
+            if (!avail) {
+              return { ...product, stockQuantity: product.stockQuantity ?? 0 };
+            }
+            return {
+              ...product,
+              stockQuantity: avail.availableQuantity,
+              discountPercent: avail.discountPercent > 0 ? avail.discountPercent : undefined,
+              discountQuantity: avail.discountPercent > 0 ? avail.discountQuantity : undefined,
+              discountPrice:
+                avail.discountPercent > 0
+                  ? Math.round((product.price * (100 - avail.discountPercent)) / 100)
+                  : undefined,
+              expiryDate: avail.earliestExpiryDate ?? undefined,
+            };
+          }),
+        );
       },
-      error: () => this.toast.show('Không thể tải ưu đãi cận hạn sử dụng từ kho.', 'warning'),
+      error: () => {
+        // Không hiện toast lỗi cho khách; sản phẩm vẫn xem bình thường
+      },
     });
   }
   categoryIcon(cat: string): string {
@@ -331,12 +470,67 @@ export class ProductListComponent {
   money(n: number): string {
     return `${new Intl.NumberFormat('vi-VN').format(n)} ₫`;
   }
+
+    ngOnDestroy(): void {
+    if (this.heroTimer) {
+      clearInterval(this.heroTimer);
+    }
+  }
+
+  setHeroSlide(index: number): void {
+    this.heroSlide.set((index + this.heroSlideCount) % this.heroSlideCount);
+  }
+
+  nextHeroSlide(): void {
+    this.setHeroSlide(this.heroSlide() + 1);
+  }
+
+  prevHeroSlide(): void {
+    this.setHeroSlide(this.heroSlide() - 1);
+  }
+
+  scrollToCatalog(elementId = 'store-catalog'): void {
+    document.getElementById(elementId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  filterByCategoryKeyword(keywords: string[]): void {
+    const chips = this.customerCategoryChips();
+    const matched = chips.find((chip) => {
+      const normalized = this.normalizeCompare(chip.label);
+      return keywords.some((kw) => normalized.includes(this.normalizeCompare(kw)));
+    });
+    this.onlyExpiryDeals.set(false);
+    this.selectedCategory.set(matched ? matched.label : 'Tất cả');
+    this.scrollToCatalog();
+  }
+
+  customerCategoryIcon(cat: string): string {
+    const n = this.normalizeCompare(cat);
+    if (n === 'tat ca') return 'grid';
+    if (n.includes('sua') || n.includes('nuoc') || n.includes('do uong')) return 'store';
+    if (n.includes('banh') || n.includes('keo') || n.includes('an vat')) return 'tag';
+    if (n.includes('trai') || n.includes('rau') || n.includes('gia vi')) return 'leaf';
+    return 'box';
+  }
+
+  clearCustomerFilters(): void {
+    this.search.set('');
+    this.selectedCategory.set('Tất cả');
+    this.onlyExpiryDeals.set(false);
+    this.customerSortBy.set('default');
+  }
+  
   clearFilters(): void {
     this.search.set('');
     this.selectedCategory.set('Tất cả');
     this.sortBy.set('default');
+    this.onlyExpiryDeals.set(false);
   }
   addToCart(p: StoreProduct): void {
+    if (this.isOutOfStock(p)) {
+      this.toast.show(`Sản phẩm "${p.name}" hiện đã hết hàng.`, 'warning', 2500);
+      return;
+    }
     if (this.auth.userRole() === 'Cashier') {
       this.cart.addToPos(p);
       this.toast.show(`Đã thêm "${p.name}" vào đơn POS.`, 'success', 2500);

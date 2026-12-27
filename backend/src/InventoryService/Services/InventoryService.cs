@@ -1113,4 +1113,60 @@ public sealed class InventoryService : IInventoryService
         new(batch.Id, batch.BatchCode, batch.ProductId, batch.ManufactureDate,
             batch.ExpiryDate, batch.InitialQuantity, batch.RemainingQuantity,
             batch.CostPrice, batch.DiscountPercent, batch.Status, batch.Supplier, batch.ReceivedAt);
+
+    public async Task<IReadOnlyList<PublicProductAvailabilityResponse>> GetPublicAvailabilityAsync(
+    CancellationToken cancellationToken)
+{
+    var today = BusinessToday();
+    var batches = await _context.StockBatches
+        .AsNoTracking()
+        .Where(b =>
+            b.RemainingQuantity > 0 &&
+            b.Status != StockBatchStatus.DISPOSED &&
+            b.Status != StockBatchStatus.RETURNED_TO_SUPPLIER &&
+            b.Status != StockBatchStatus.EXPIRED)
+        .Select(b => new { b.ProductId, b.RemainingQuantity, b.ExpiryDate })
+        .ToListAsync(cancellationToken);
+
+    var result = new List<PublicProductAvailabilityResponse>();
+    foreach (var group in batches.GroupBy(b => b.ProductId).OrderBy(g => g.Key))
+    {
+        var valid = group
+            .Where(b => !b.ExpiryDate.HasValue || (b.ExpiryDate.Value.Date - today).Days > 0)
+            .Select(b => new
+            {
+                b.RemainingQuantity,
+                b.ExpiryDate,
+                Discount = b.ExpiryDate.HasValue
+                    ? (b.ExpiryDate.Value.Date - today).Days switch
+                    {
+                        <= 7 => 50,
+                        <= 30 => 20,
+                        _ => 0
+                    }
+                    : 0
+            })
+            .ToList();
+
+        var totalQty = valid.Sum(x => x.RemainingQuantity);
+        var maxDiscount = valid.Count > 0 ? valid.Max(x => x.Discount) : 0;
+        var discounted = maxDiscount > 0
+            ? valid.Where(x => x.Discount == maxDiscount).ToList()
+            : [];
+
+        result.Add(new PublicProductAvailabilityResponse(
+            ProductId: group.Key,
+            AvailableQuantity: totalQty,
+            InStock: totalQty > 0,
+            DiscountPercent: maxDiscount,
+            DiscountQuantity: discounted.Sum(x => x.RemainingQuantity),
+            EarliestExpiryDate: discounted
+                .Where(x => x.ExpiryDate.HasValue)
+                .OrderBy(x => x.ExpiryDate)
+                .Select(x => x.ExpiryDate)
+                .FirstOrDefault()));
+    }
+
+    return result;
+}
 }

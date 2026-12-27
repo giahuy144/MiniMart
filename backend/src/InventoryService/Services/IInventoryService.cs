@@ -51,4 +51,7 @@ public interface IInventoryService
         DateTimeOffset? to,
         CancellationToken cancellationToken);
     Task<InventoryItemResponse> ReconcileAsync(ReconcileStockRequest request, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<PublicProductAvailabilityResponse>> GetPublicAvailabilityAsync(
+    CancellationToken cancellationToken);
 }
