@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard, homeRedirectGuard, publicOrCustomerGuard, roleGuard } from './core/guards/auth.guard';
+
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [homeRedirectGuard], children: [] },
   {
@@ -36,12 +37,12 @@ export const routes: Routes = [
       ),
   },
   {
-      path: 'notifications',
-      canActivate: [authGuard, roleGuard], data: { roles: ['Customer'] },
-      loadComponent: () =>
-        import('./features/customer-inbox/customer-inbox.component').then(
-          (m) => m.CustomerInboxComponent,
-        ),
+    path: 'notifications',
+    canActivate: [authGuard, roleGuard], data: { roles: ['Customer'] },
+    loadComponent: () =>
+      import('./features/customer-inbox/customer-inbox.component').then(
+        (m) => m.CustomerInboxComponent,
+      ),
   },
   {
     path: 'phone-scan',
@@ -75,7 +76,7 @@ export const routes: Routes = [
   },
   {
     path: 'reports',
-    canActivate: [authGuard, roleGuard], data: { roles: ['Admin'] },
+    canActivate: [authGuard, roleGuard], data: { roles: ['Admin', 'Cashier'] },
     loadComponent: () =>
       import('./features/reports/dashboard/dashboard.component').then((m) => m.DashboardComponent),
   },

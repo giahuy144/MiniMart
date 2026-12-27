@@ -42,6 +42,10 @@ public class Payment
     public string PaymentMethod { get; set; } = "Cash"; // Cash, Banking, Card
     public decimal Amount { get; set; }
     public string TransactionReference { get; set; } = string.Empty;
-    public string Status { get; set; } = "Success"; // Success, Failed
+    public string? CardLast4 { get; set; }
+    public string? CardBrand { get; set; }
+    public string? ProviderCode { get; set; }
+    public string Status { get; set; } = "Pending"; // Pending, Success, Failed, Refunded
     public DateTime PaymentTime { get; set; } = DateTime.UtcNow;
+    public DateTime? ConfirmedAt { get; set; }
 }

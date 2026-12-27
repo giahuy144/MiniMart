@@ -11,6 +11,15 @@ public class CreateOrderItemDto
     public int Quantity { get; set; }
 }
 
+public class CardPaymentInfoDto
+{
+    [RegularExpression(@"^\d{4}$", ErrorMessage = "4 số cuối thẻ phải gồm đúng 4 chữ số.")]
+    public string? CardLast4 { get; set; }
+
+    public string? CardBrand { get; set; }
+    public string? AuthCode { get; set; }
+}
+
 public class CreateOrderRequestDto
 {
     public int? CustomerId { get; set; }
@@ -21,12 +30,35 @@ public class CreateOrderRequestDto
     [RegularExpression("^(Cash|Banking|Card)$", ErrorMessage = "Phương thức thanh toán chỉ hỗ trợ Cash, Banking hoặc Card.")]
     public string PaymentMethod { get; set; } = "Cash";
 
+    public string? TransactionReference { get; set; }
+    public CardPaymentInfoDto? CardInfo { get; set; }
+
     public int? RedeemPoints { get; set; }
     public string Notes { get; set; } = string.Empty;
 
     [Required]
     [MinLength(1, ErrorMessage = "Đơn hàng phải có ít nhất 1 sản phẩm")]
     public List<CreateOrderItemDto> Items { get; set; } = new();
+}
+
+public class ConfirmPaymentRequestDto
+{
+    public string? TransactionReference { get; set; }
+    public string? Note { get; set; }
+}
+
+public class QrPaymentInfoDto
+{
+    public Guid OrderId { get; set; }
+    public string OrderNumber { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string Currency { get; set; } = "VND";
+    public string BankCode { get; set; } = string.Empty;
+    public string AccountNumber { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
+    public string AddInfo { get; set; } = string.Empty;
+    public string QrQuickLinkUrl { get; set; } = string.Empty;
+    public string PaymentStatus { get; set; } = "Unpaid";
 }
 
 public class OrderDto
@@ -66,8 +98,12 @@ public class PaymentDto
     public string PaymentMethod { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string TransactionReference { get; set; } = string.Empty;
+    public string? CardLast4 { get; set; }
+    public string? CardBrand { get; set; }
+    public string? ProviderCode { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateTime PaymentTime { get; set; }
+    public DateTime? ConfirmedAt { get; set; }
 }
 
 public class CancelOrderRequestDto
@@ -83,6 +119,13 @@ public class RevenueStatDto
     public decimal GrossAmount { get; set; }
     public decimal DiscountAmount { get; set; }
     public decimal Revenue { get; set; }
+}
+
+public class RevenueBreakdownStatDto : RevenueStatDto
+{
+    public decimal CashRevenue { get; set; }
+    public decimal BankingRevenue { get; set; }
+    public decimal CardRevenue { get; set; }
 }
 
 public class BestSellingStatDto

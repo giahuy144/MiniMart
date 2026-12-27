@@ -88,12 +88,16 @@
   padding: 24px;
 }
 
-/* 4 thẻ KPI theo bố cục React */
+/* KPI */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 20px;
+}
+
+.kpi-grid.cashier-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .financial-kpi-grid {
@@ -103,13 +107,27 @@
   margin-bottom: 20px;
 }
 
-.financial-kpi-card { min-width: 0; }
-.disposal-loss-card .kpi-val { color: var(--bo-danger, #b84343); }
+.financial-kpi-card {
+  min-width: 0;
+}
+
+.disposal-loss-card .kpi-val {
+  color: var(--bo-danger, #b84343);
+}
+
 .revenue-report-error {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 12px; margin: 0 0 16px; padding: 12px 14px;
-  border: 1px solid var(--bo-danger-border, #f3c4c4); border-radius: 8px;
-  background: var(--bo-danger-soft, #fcecec); color: var(--bo-danger, #b84343); font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--bo-danger-border, #f3c4c4);
+  border-radius: 8px;
+  background: var(--bo-danger-soft, #fcecec);
+  color: var(--bo-danger, #b84343);
+  font-size: 13px;
 }
 
 .kpi-card {
@@ -162,7 +180,7 @@
   color: var(--bo-warning, #95601c);
 }
 
-/* Hàng biểu đồ & vận hành: tỷ lệ 1.6fr / 1fr giống React */
+/* Hàng biểu đồ & vận hành */
 .chart-grid,
 .ops-grid {
   display: grid;
@@ -264,32 +282,51 @@
 .donut-svg {
   width: 148px;
   height: 148px;
+  transform: rotate(-90deg);
+}
+
+.donut-track,
+.donut-cash,
+.donut-transfer,
+.donut-card {
+  fill: none;
+  stroke-width: 15;
 }
 
 .donut-track {
-  fill: none;
-  stroke: var(--bg-subtle);
-  stroke-width: 16;
+  stroke: var(--bg-subtle, #e5e7eb);
 }
 
 .donut-cash {
-  fill: none;
-  stroke: var(--color-primary);
-  stroke-width: 16;
-  transform: rotate(-90deg);
-  transform-origin: 60px 60px;
+  stroke: var(--color-primary, #1f6f43);
   transition: stroke-dasharray 0.25s ease;
+}
+
+.donut-transfer {
+  stroke: #2563eb;
+  transition: stroke-dasharray 0.25s ease;
+}
+
+.donut-card {
+  stroke: #d97706;
+  transition: stroke-dasharray 0.25s ease;
+}
+
+.donut-center-val,
+.donut-center-sub {
+  transform: rotate(90deg);
+  transform-origin: 60px 60px;
 }
 
 .donut-center-val {
   font-size: 18px;
   font-weight: 700;
-  fill: var(--text-primary);
+  fill: var(--text-primary, #111827);
 }
 
 .donut-center-sub {
   font-size: 11px;
-  fill: var(--text-secondary);
+  fill: var(--text-secondary, #6b7280);
 }
 
 .donut-legend {
@@ -310,14 +347,19 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .dot.cash {
-  background: var(--color-primary);
+  background: var(--color-primary, #1f6f43);
 }
 
 .dot.transfer {
-  background: var(--border-strong);
+  background: #2563eb;
+}
+
+.dot.card {
+  background: #d97706;
 }
 
 .leg-name {
@@ -367,7 +409,7 @@
   transition: width 0.25s ease;
 }
 
-/* Danh sách cần bổ sung hàng giống bản React */
+/* Danh sách cần bổ sung hàng */
 .alert-list {
   display: flex;
   flex-direction: column;
@@ -440,10 +482,13 @@
 }
 
 @media (max-width: 1279px) {
-  .kpi-grid {
+  .kpi-grid,
+  .kpi-grid.cashier-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .financial-kpi-grid { grid-template-columns: 1fr; }
+  .financial-kpi-grid {
+    grid-template-columns: 1fr;
+  }
   .chart-grid,
   .ops-grid {
     grid-template-columns: 1fr;
@@ -451,10 +496,13 @@
 }
 
 @media (max-width: 639px) {
-  .kpi-grid {
+  .kpi-grid,
+  .kpi-grid.cashier-kpi-grid {
     grid-template-columns: 1fr;
   }
-  .financial-kpi-grid { grid-template-columns: 1fr; }
+  .financial-kpi-grid {
+    grid-template-columns: 1fr;
+  }
   .box {
     padding: 18px;
   }

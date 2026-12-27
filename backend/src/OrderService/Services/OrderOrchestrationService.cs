@@ -11,6 +11,8 @@ namespace OrderService.Services;
 public interface IOrderOrchestrationService
 {
     Task<ApiResponse<OrderDto>> ProcessOrderCheckoutAsync(CreateOrderRequestDto request, string username, CancellationToken cancellationToken = default);
+    Task<ApiResponse<QrPaymentInfoDto>> GetOrderQrPaymentAsync(Guid orderId, int? customerScopeId, bool isCustomerOnly, CancellationToken cancellationToken = default);
+    Task<ApiResponse<OrderDto>> ConfirmPaymentAsync(Guid orderId, ConfirmPaymentRequestDto? request, string username, CancellationToken cancellationToken = default);
     Task<ApiResponse<bool>> CancelOrderAsync(Guid orderId, string reason, CancellationToken cancellationToken = default);
 }
 
@@ -60,12 +62,18 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             return ApiResponse<OrderDto>.Fail("Phương thức thanh toán không hợp lệ (chỉ hỗ trợ Cash, Banking, Card).");
         }
 
+        var cardLast4 = request.CardInfo?.CardLast4?.Trim();
+        if (!string.IsNullOrEmpty(cardLast4) && (cardLast4.Length != 4 || !cardLast4.All(char.IsAsciiDigit)))
+        {
+            return ApiResponse<OrderDto>.Fail("4 số cuối thẻ phải gồm đúng 4 chữ số.");
+        }
+
         var client = _httpClientFactory.CreateClient(HttpClientName);
         var customerClient = CreateInternalClient();
         var utcNow = DateTime.UtcNow;
         var orderNumber = $"ORD-{utcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
 
-        // BƯỚC 0: Xác minh CustomerId tồn tại và đang hoạt động (trước khi trừ kho/khuyến mãi/điểm)
+        // BƯỚC 0: Xác minh CustomerId tồn tại và đang hoạt động
         if (request.CustomerId is > 0)
         {
             try
@@ -116,7 +124,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             CreatedAt = utcNow
         };
 
-        // BƯỚC 1: Gọi Product Service để lấy snapshot thông tin và giá bán
+        // BƯỚC 1: Lấy snapshot sản phẩm & giá bán
         decimal subTotal = 0;
         foreach (var item in request.Items)
         {
@@ -160,13 +168,14 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         var batchDiscount = 0m;
         bool inventoryDeducted = false;
 
-        // Deduct first so all later discounts are calculated from the actual FEFO allocations.
+        // Deduct first so all later discounts are calculated from FEFO allocations.
         var deductReq = new
         {
             OrderId = order.OrderNumber,
             Items = order.Details.Select(d => new { d.ProductId, d.Quantity }).ToList(),
             PerformedBy = order.CreatedBy
         };
+
         try
         {
             using var invRes = await client.PostAsJsonAsync(
@@ -193,7 +202,6 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 }
                 catch (System.Text.Json.JsonException)
                 {
-                    // Non-JSON or unexpected error payload from InventoryService; rawBody is already logged.
                 }
 
                 var reason = !string.IsNullOrWhiteSpace(parsedMessage)
@@ -204,8 +212,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             }
 
             inventoryDeducted = true;
-            var inventoryResult =
-                await invRes.Content.ReadFromJsonAsync<ApiResponse<DeductStockTempDto>>(cancellationToken);
+            var inventoryResult = await invRes.Content.ReadFromJsonAsync<ApiResponse<DeductStockTempDto>>(cancellationToken);
             if (inventoryResult is not { Success: true, Data.Allocations: not null })
             {
                 await RollbackInventorySafeAsync(client, order, "Phản hồi FEFO không hợp lệ");
@@ -217,6 +224,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 .GroupBy(detail => detail.ProductId)
                 .ToDictionary(group => group.Key, group => group.Sum(detail => detail.Quantity));
             var allocatedQuantities = new Dictionary<int, int>();
+
             foreach (var allocation in inventoryResult.Data.Allocations)
             {
                 if (allocation.Quantity <= 0 ||
@@ -237,8 +245,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                     MidpointRounding.AwayFromZero);
             }
 
-            if (requestedQuantities.Any(pair =>
-                    allocatedQuantities.GetValueOrDefault(pair.Key) != pair.Value))
+            if (requestedQuantities.Any(pair => allocatedQuantities.GetValueOrDefault(pair.Key) != pair.Value))
             {
                 await RollbackInventorySafeAsync(client, order, "Số lượng phân bổ FEFO không khớp");
                 await TryPersistFailedOrderAsync(order, "Số lượng phân bổ FEFO không khớp với đơn hàng.");
@@ -263,7 +270,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
 
         var amountAfterBatchDiscount = Math.Max(0, subTotal - batchDiscount);
 
-        // BƯỚC 2: Tính mã được nhập hoặc tự chọn ưu đãi tốt nhất đủ điều kiện.
+        // BƯỚC 2: Khuyến mãi
         decimal promoDiscount = 0;
         var manuallyRequestedPromoCode = order.PromotionCode;
         try
@@ -322,7 +329,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 : $"{order.Notes} | {appliedPromoNote}";
         }
 
-        // BƯỚC 2b: Đổi điểm tích lũy (nếu có RedeemPoints)
+        // BƯỚC 2b: Đổi điểm tích lũy
         decimal pointDiscount = 0;
         bool pointsRedeemed = false;
         if (request.RedeemPoints is > 0 && request.CustomerId is > 0)
@@ -344,9 +351,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 if (!redeemRes.IsSuccessStatusCode || redeemData is null || !redeemData.Success || redeemData.Data is null)
                 {
                     await RollbackInventorySafeAsync(client, order, "Không thể đổi điểm tích lũy");
-                    await TryPersistFailedOrderAsync(
-                        order,
-                        redeemData?.Message ?? "Không thể đổi điểm tích lũy cho đơn hàng.");
+                    await TryPersistFailedOrderAsync(order, redeemData?.Message ?? "Không thể đổi điểm tích lũy cho đơn hàng.");
                     return ApiResponse<OrderDto>.Fail(redeemData?.Message ?? "Không thể đổi điểm tích lũy cho đơn hàng.");
                 }
 
@@ -368,20 +373,36 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         order.DiscountAmount = batchDiscount + promoDiscount + pointDiscount;
         order.TotalAmount = Math.Max(0, subTotal - order.DiscountAmount);
 
-        // BƯỚC 4: Hoàn tất đơn hàng và ghi nhận thanh toán
+        // BƯỚC 4: Hoàn tất / giữ chờ xác nhận thanh toán
+        var isBankingPending = string.Equals(normalizedPaymentMethod, "Banking", StringComparison.OrdinalIgnoreCase);
+        var txnRef = !string.IsNullOrWhiteSpace(request.TransactionReference)
+            ? request.TransactionReference.Trim()
+            : !string.IsNullOrWhiteSpace(request.CardInfo?.AuthCode)
+                ? request.CardInfo.AuthCode.Trim()
+                : $"TXN-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
+
         try
         {
-            order.Status = "Confirmed";
-            order.PaymentStatus = "Paid";
+            order.Status = isBankingPending ? "Pending" : "Confirmed";
+            order.PaymentStatus = isBankingPending ? "Unpaid" : "Paid";
 
             order.Payments.Add(new Payment
             {
                 OrderId = order.Id,
                 PaymentMethod = normalizedPaymentMethod,
                 Amount = order.TotalAmount,
-                TransactionReference = $"TXN-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
-                Status = "Success",
-                PaymentTime = DateTime.UtcNow
+                TransactionReference = txnRef,
+                CardLast4 = normalizedPaymentMethod == "Card" ? cardLast4 : null,
+                CardBrand = normalizedPaymentMethod == "Card" ? request.CardInfo?.CardBrand?.Trim() : null,
+                ProviderCode = normalizedPaymentMethod switch
+                {
+                    "Banking" => "VIETQR",
+                    "Card" => "POS_CARD",
+                    _ => "CASH_DRAWER"
+                },
+                Status = isBankingPending ? "Pending" : "Success",
+                PaymentTime = DateTime.UtcNow,
+                ConfirmedAt = isBankingPending ? null : DateTime.UtcNow
             });
 
             _context.Orders.Add(order);
@@ -423,7 +444,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             return ApiResponse<OrderDto>.Fail(message);
         }
 
-        // BƯỚC 5: Ghi nhận hậu xử lý (không làm hỏng đơn đã Confirmed nhưng phải await + log đối soát)
+        // BƯỚC 5: Hậu xử lý (khuyến mãi & điểm)
         if (!string.IsNullOrWhiteSpace(order.PromotionCode) && promoDiscount > 0)
         {
             await TryPostCompensationAsync(
@@ -440,36 +461,137 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 order.OrderNumber);
         }
 
-        if (request.CustomerId is > 0)
+        if (request.CustomerId is > 0 && !isBankingPending)
         {
-            try
-            {
-                using var earnRes = await customerClient.PostAsJsonAsync(
-                    $"{CustomerServiceUrl}/api/customers/{request.CustomerId.Value}/points/add",
-                    new
-                    {
-                        OrderId = order.OrderNumber,
-                        OrderTotal = order.TotalAmount
-                    },
-                    cancellationToken);
-
-                if (!earnRes.IsSuccessStatusCode)
-                {
-                    _logger.LogError(
-                        "Không thể cộng điểm cho đơn hàng đã xác nhận OrderNumber={OrderNumber}, CustomerId={CustomerId}, StatusCode={StatusCode}. Cần đối soát thủ công.",
-                        order.OrderNumber, request.CustomerId.Value, (int)earnRes.StatusCode);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(
-                    ex,
-                    "Lỗi ngoại lệ khi cộng điểm cho đơn hàng đã xác nhận OrderNumber={OrderNumber}, CustomerId={CustomerId}. Cần đối soát thủ công.",
-                    order.OrderNumber, request.CustomerId.Value);
-            }
+            await TryAddCustomerPointsAsync(customerClient, request.CustomerId.Value, order.OrderNumber, order.TotalAmount, cancellationToken);
         }
 
-        return ApiResponse<OrderDto>.Ok(MapToDto(order), "Tạo đơn hàng và thanh toán thành công!");
+        var successMsg = isBankingPending
+            ? "Đã tạo đơn chuyển khoản QR. Vui lòng quét mã theo số tiền và xác nhận thanh toán."
+            : "Tạo đơn hàng và thanh toán thành công!";
+
+        return ApiResponse<OrderDto>.Ok(MapToDto(order), successMsg);
+    }
+
+    public async Task<ApiResponse<QrPaymentInfoDto>> GetOrderQrPaymentAsync(
+        Guid orderId,
+        int? customerScopeId,
+        bool isCustomerOnly,
+        CancellationToken cancellationToken = default)
+    {
+        var order = await _context.Orders
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.Id == orderId, cancellationToken);
+
+        if (order is null)
+        {
+            return ApiResponse<QrPaymentInfoDto>.Fail("Không tìm thấy đơn hàng.");
+        }
+
+        if (isCustomerOnly && (!customerScopeId.HasValue || order.CustomerId != customerScopeId.Value))
+        {
+            return ApiResponse<QrPaymentInfoDto>.Fail("Bạn không có quyền xem mã QR của đơn hàng này.");
+        }
+
+        if (order.Status == "Cancelled")
+        {
+            return ApiResponse<QrPaymentInfoDto>.Fail("Đơn hàng đã bị hủy, không thể tạo mã QR.");
+        }
+
+        var bankId = _config["VietQr:BankId"] ?? "MB";
+        var accountNo = _config["VietQr:AccountNo"] ?? "0000000000";
+        var accountName = _config["VietQr:AccountName"] ?? "MINIMART";
+        var template = _config["VietQr:Template"] ?? "compact2";
+
+        var amount = (long)Math.Round(order.TotalAmount, 0, MidpointRounding.AwayFromZero);
+        var addInfoText = $"MM {order.OrderNumber}";
+        var qrUrl =
+            $"https://img.vietqr.io/image/{Uri.EscapeDataString(bankId)}-{Uri.EscapeDataString(accountNo)}-{Uri.EscapeDataString(template)}.png" +
+            $"?amount={amount}&addInfo={Uri.EscapeDataString(addInfoText)}&accountName={Uri.EscapeDataString(accountName)}";
+
+        return ApiResponse<QrPaymentInfoDto>.Ok(new QrPaymentInfoDto
+        {
+            OrderId = order.Id,
+            OrderNumber = order.OrderNumber,
+            Amount = order.TotalAmount,
+            Currency = "VND",
+            BankCode = bankId,
+            AccountNumber = accountNo,
+            AccountName = accountName,
+            AddInfo = addInfoText,
+            QrQuickLinkUrl = qrUrl,
+            PaymentStatus = order.PaymentStatus
+        });
+    }
+
+    public async Task<ApiResponse<OrderDto>> ConfirmPaymentAsync(
+        Guid orderId,
+        ConfirmPaymentRequestDto? request,
+        string username,
+        CancellationToken cancellationToken = default)
+    {
+        var order = await _context.Orders
+            .Include(o => o.Details)
+            .Include(o => o.Payments)
+            .FirstOrDefaultAsync(o => o.Id == orderId, cancellationToken);
+
+        if (order is null)
+        {
+            return ApiResponse<OrderDto>.Fail("Không tìm thấy đơn hàng.");
+        }
+
+        if (order.Status == "Cancelled")
+        {
+            return ApiResponse<OrderDto>.Fail("Đơn hàng đã bị hủy, không thể xác nhận thanh toán.");
+        }
+
+        var now = DateTime.UtcNow;
+        var pendingPayment = order.Payments.FirstOrDefault(p => p.Status == "Pending")
+            ?? order.Payments.OrderByDescending(p => p.PaymentTime).FirstOrDefault();
+
+        if (pendingPayment is null)
+        {
+            pendingPayment = new Payment
+            {
+                OrderId = order.Id,
+                PaymentMethod = "Banking",
+                Amount = order.TotalAmount,
+                ProviderCode = "VIETQR",
+                PaymentTime = now
+            };
+            order.Payments.Add(pendingPayment);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request?.TransactionReference))
+        {
+            pendingPayment.TransactionReference = request.TransactionReference.Trim();
+        }
+        else if (string.IsNullOrWhiteSpace(pendingPayment.TransactionReference))
+        {
+            pendingPayment.TransactionReference = $"TXN-{now:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
+        }
+
+        pendingPayment.Status = "Success";
+        pendingPayment.ConfirmedAt = now;
+
+        var wasUnpaid = order.PaymentStatus != "Paid";
+        order.PaymentStatus = "Paid";
+        order.Status = "Confirmed";
+
+        var confirmNote = string.IsNullOrWhiteSpace(request?.Note)
+            ? $"Xác nhận thanh toán bởi {username} ({pendingPayment.TransactionReference})"
+            : $"Xác nhận thanh toán bởi {username}: {request.Note.Trim()}";
+        order.Notes = string.IsNullOrWhiteSpace(order.Notes) ? confirmNote : $"{order.Notes} | {confirmNote}";
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        if (wasUnpaid && order.CustomerId is > 0)
+        {
+            var customerClient = CreateInternalClient();
+            await TryAddCustomerPointsAsync(customerClient, order.CustomerId.Value, order.OrderNumber, order.TotalAmount, cancellationToken);
+        }
+
+        return ApiResponse<OrderDto>.Ok(MapToDto(order), "Đã xác nhận thanh toán thành công.");
     }
 
     public async Task<ApiResponse<bool>> CancelOrderAsync(
@@ -497,7 +619,6 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         var customerClient = CreateInternalClient();
         var warnings = new List<string>();
 
-        // 1. Hoàn lại kho (chỉ hoàn nếu đơn từng trừ kho)
         if (order.Status is "Confirmed" or "Completed" or "Pending")
         {
             var rollbackReq = new
@@ -517,7 +638,6 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             if (!invOk) warnings.Add("hoàn kho");
         }
 
-        // 2. Hoàn lại lượt khuyến mãi
         if (!string.IsNullOrWhiteSpace(order.PromotionCode) && order.DiscountAmount > 0)
         {
             var promoOk = await TryPostCompensationAsync(
@@ -534,7 +654,6 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             if (!promoOk) warnings.Add("hoàn khuyến mãi");
         }
 
-        // 3. Hoàn lại điểm tích lũy & điểm đã đổi
         if (order.CustomerId is > 0)
         {
             var pointOk = await RollbackCustomerPointsSafeAsync(
@@ -556,6 +675,14 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                 p.Status = "Refunded";
             }
         }
+        else
+        {
+            foreach (var p in order.Payments.Where(x => x.Status == "Pending"))
+            {
+                p.Status = "Failed";
+            }
+        }
+
         order.Notes = string.IsNullOrWhiteSpace(order.Notes)
             ? $"Đã hủy đơn: {normalizedReason}"
             : $"{order.Notes} | Đã hủy đơn: {normalizedReason}";
@@ -570,6 +697,33 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         }
 
         return ApiResponse<bool>.Ok(true, "Hủy đơn hàng và hoàn trả tài nguyên thành công.");
+    }
+
+    private async Task TryAddCustomerPointsAsync(
+        HttpClient customerClient,
+        int customerId,
+        string orderNumber,
+        decimal orderTotal,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var earnRes = await customerClient.PostAsJsonAsync(
+                $"{CustomerServiceUrl}/api/customers/{customerId}/points/add",
+                new { OrderId = orderNumber, OrderTotal = orderTotal },
+                cancellationToken);
+
+            if (!earnRes.IsSuccessStatusCode)
+            {
+                _logger.LogError(
+                    "Không thể cộng điểm cho đơn hàng OrderNumber={OrderNumber}, CustomerId={CustomerId}, StatusCode={StatusCode}.",
+                    orderNumber, customerId, (int)earnRes.StatusCode);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Lỗi ngoại lệ khi cộng điểm cho OrderNumber={OrderNumber}, CustomerId={CustomerId}.", orderNumber, customerId);
+        }
     }
 
     private async Task TryPersistFailedOrderAsync(Order order, string reason)
@@ -605,22 +759,15 @@ public class OrderOrchestrationService : IOrderOrchestrationService
     {
         using var response = await client.PostAsJsonAsync(
             $"{PromotionServiceUrl}/api/promotions/calculate",
-            new
-            {
-                PromoCode = promoCode,
-                OrderTotal = orderTotal,
-                CustomerId = customerId
-            },
+            new { PromoCode = promoCode, OrderTotal = orderTotal, CustomerId = customerId },
             cancellationToken);
 
-        var result = await response.Content.ReadFromJsonAsync<ApiResponse<PromoCalculateResultTempDto>>(
-            cancellationToken);
+        var result = await response.Content.ReadFromJsonAsync<ApiResponse<PromoCalculateResultTempDto>>(cancellationToken);
         if (!response.IsSuccessStatusCode || result is not { Success: true })
         {
             if ((int)response.StatusCode >= 500)
             {
-                throw new HttpRequestException(
-                    $"Promotion Service trả về HTTP {(int)response.StatusCode} khi kiểm tra mã.");
+                throw new HttpRequestException($"Promotion Service trả về HTTP {(int)response.StatusCode} khi kiểm tra mã.");
             }
 
             return new PromoCalculateResultTempDto
@@ -630,8 +777,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             };
         }
 
-        return result.Data ?? throw new InvalidOperationException(
-            "Promotion Service không trả dữ liệu khi tính khuyến mãi.");
+        return result.Data ?? throw new InvalidOperationException("Promotion Service không trả dữ liệu khi tính khuyến mãi.");
     }
 
     private async Task<(string PromoCode, decimal DiscountAmount)?> CalculateBestPromotionAsync(
@@ -640,21 +786,16 @@ public class OrderOrchestrationService : IOrderOrchestrationService
         string? customerId,
         CancellationToken cancellationToken)
     {
-        using var response = await client.GetAsync(
-            $"{PromotionServiceUrl}/api/promotions?activeOnly=true",
-            cancellationToken);
+        using var response = await client.GetAsync($"{PromotionServiceUrl}/api/promotions?activeOnly=true", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException(
-                $"Promotion Service trả về HTTP {(int)response.StatusCode} khi tải ưu đãi đang hoạt động.");
+            throw new HttpRequestException($"Promotion Service trả về HTTP {(int)response.StatusCode} khi tải ưu đãi đang hoạt động.");
         }
 
-        var promotions = await response.Content.ReadFromJsonAsync<ApiResponse<List<PromotionTempDto>>>(
-            cancellationToken);
+        var promotions = await response.Content.ReadFromJsonAsync<ApiResponse<List<PromotionTempDto>>>(cancellationToken);
         if (promotions is not { Success: true, Data: not null })
         {
-            throw new InvalidOperationException(
-                promotions?.Message ?? "Promotion Service trả về danh sách ưu đãi không hợp lệ.");
+            throw new InvalidOperationException(promotions?.Message ?? "Promotion Service trả về danh sách ưu đãi không hợp lệ.");
         }
 
         (string PromoCode, decimal DiscountAmount)? best = null;
@@ -662,12 +803,7 @@ public class OrderOrchestrationService : IOrderOrchestrationService
                      .Where(promotion => promotion.MinOrderAmount <= orderTotal)
                      .OrderBy(promotion => promotion.Code, StringComparer.OrdinalIgnoreCase))
         {
-            var calculated = await CalculatePromotionAsync(
-                client,
-                promotion.Code,
-                orderTotal,
-                customerId,
-                cancellationToken);
+            var calculated = await CalculatePromotionAsync(client, promotion.Code, orderTotal, customerId, cancellationToken);
             if (!calculated.IsValid || calculated.DiscountAmount <= 0)
                 continue;
 
@@ -696,15 +832,9 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             var res = await client.PostAsJsonAsync(url, payload, cts.Token);
             if (!res.IsSuccessStatusCode)
             {
-                _logger.LogWarning(
-                    "Bước {ActionName} cho đơn {OrderNumber} trả HTTP {StatusCode} từ {Url}",
-                    actionName,
-                    orderNumber,
-                    (int)res.StatusCode,
-                    url);
+                _logger.LogWarning("Bước {ActionName} cho đơn {OrderNumber} trả HTTP {StatusCode} từ {Url}", actionName, orderNumber, (int)res.StatusCode, url);
                 return false;
             }
-
             return true;
         }
         catch (Exception ex)
@@ -730,7 +860,6 @@ public class OrderOrchestrationService : IOrderOrchestrationService
     private static string? NormalizePaymentMethod(string? method)
     {
         if (string.IsNullOrWhiteSpace(method)) return "Cash";
-
         return method.Trim().ToLowerInvariant() switch
         {
             "cash" => "Cash",
@@ -752,30 +881,19 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             using var res = await customerClient.PostAsJsonAsync(
                 $"{CustomerServiceUrl}/api/customers/{customerId}/points/rollback",
-                new
-                {
-                    OrderId = orderNumber,
-                    Reason = reason,
-                    OrderTotal = orderTotal
-                },
+                new { OrderId = orderNumber, Reason = reason, OrderTotal = orderTotal },
                 cts.Token);
 
             if (!res.IsSuccessStatusCode)
             {
-                _logger.LogError(
-                    "Lỗi hoàn điểm cho OrderNumber={OrderNumber}, CustomerId={CustomerId}, StatusCode={StatusCode}. Cần đối soát thủ công.",
-                    orderNumber, customerId, (int)res.StatusCode);
+                _logger.LogError("Lỗi hoàn điểm cho OrderNumber={OrderNumber}, CustomerId={CustomerId}, StatusCode={StatusCode}.", orderNumber, customerId, (int)res.StatusCode);
                 return false;
             }
-
             return true;
         }
         catch (Exception ex)
         {
-            _logger.LogError(
-                ex,
-                "Lỗi ngoại lệ khi hoàn điểm cho OrderNumber={OrderNumber}, CustomerId={CustomerId}. Cần đối soát thủ công.",
-                orderNumber, customerId);
+            _logger.LogError(ex, "Lỗi ngoại lệ khi hoàn điểm cho OrderNumber={OrderNumber}, CustomerId={CustomerId}.", orderNumber, customerId);
             return false;
         }
     }
@@ -789,7 +907,6 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             client.DefaultRequestHeaders.Remove(InternalOrRolesAttribute.HeaderName);
             client.DefaultRequestHeaders.Add(InternalOrRolesAttribute.HeaderName, internalKey);
         }
-
         return client;
     }
 
@@ -825,13 +942,16 @@ public class OrderOrchestrationService : IOrderOrchestrationService
             PaymentMethod = p.PaymentMethod,
             Amount = p.Amount,
             TransactionReference = p.TransactionReference,
+            CardLast4 = p.CardLast4,
+            CardBrand = p.CardBrand,
+            ProviderCode = p.ProviderCode,
             Status = p.Status,
-            PaymentTime = p.PaymentTime
+            PaymentTime = p.PaymentTime,
+            ConfirmedAt = p.ConfirmedAt
         }).ToList()
     };
 }
 
-// Temporary DTOs for deserializing responses from other services
 public class ProductTempDto
 {
     public int Id { get; set; }

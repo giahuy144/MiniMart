@@ -75,7 +75,18 @@
                   {{ o.status }}
                 </app-badge>
               </td>
-              <td class="num">
+              <td class="num" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
+                @if (!isDemoMode && o.status === 'Đang xử lý') {
+                  <button type="button" class="bo-btn-secondary btn-sm" (click)="openQrModal(o)">QR</button>
+                  <button
+                    type="button"
+                    class="bo-btn-primary btn-sm"
+                    [disabled]="confirmingId() !== null"
+                    (click)="confirmOrderPayment(o)"
+                  >
+                    Xác nhận TT
+                  </button>
+                }
                 <button type="button" class="bo-btn-secondary btn-sm" (click)="selectedOrder.set(o)">Chi tiết</button>
               </td>
             </tr>
@@ -98,6 +109,38 @@
     </app-empty-state>
   }
 </div>
+
+<app-modal [open]="!!qrPreview()" title="Mã QR thanh toán đơn hàng" (closed)="qrPreview.set(null)">
+  @if (qrPreview(); as qr) {
+    <div style="text-align:center;display:grid;gap:10px">
+      <img
+        [src]="qr.qrQuickLinkUrl"
+        [alt]="'QR ' + qr.orderNumber"
+        style="max-width:240px;width:100%;height:auto;margin:0 auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px"
+      />
+      <p style="margin:0"><strong>{{ qr.bankCode }}</strong> · {{ qr.accountNumber }} · {{ qr.accountName }}</p>
+      <p style="margin:0">Số tiền: <strong>{{ money(qr.amount) }}</strong> · ND: <code>{{ qr.addInfo }}</code></p>
+      <input
+        type="text"
+        class="bo-field"
+        [ngModel]="confirmTxnRef()"
+        (ngModelChange)="confirmTxnRef.set($event)"
+        placeholder="Mã giao dịch ngân hàng (tùy chọn)"
+      />
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="bo-btn-secondary" (click)="qrPreview.set(null)">Đóng</button>
+        <button
+          type="button"
+          class="bo-btn-primary"
+          [disabled]="confirmingId() === qr.orderId"
+          (click)="confirmQrPreviewPayment()"
+        >
+          {{ confirmingId() === qr.orderId ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền' }}
+        </button>
+      </div>
+    </div>
+  }
+</app-modal>
 
 <app-modal [open]="!!selectedOrder()" title="Hóa đơn bán hàng" (closed)="selectedOrder.set(null)">
   @if (selectedOrder(); as r) {

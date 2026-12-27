@@ -1,5 +1,6 @@
 import { CommonModule, CurrencyPipe } from '@angular/common';
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TOP_SELLING_PRODUCTS } from '../../../core/data/demo-catalog.data';
 import { environment } from '../../../../environments/environment';
@@ -10,10 +11,14 @@ import { LoadingComponent } from '../../../shared/components/loading/loading.com
 import { PackIllustrationComponent } from '../../../shared/components/pack-illustration/pack-illustration.component';
 import { ToastService } from '../../../core/services/toast.service';
 import { BackofficeDataService } from '../../../core/services/backoffice-data.service';
-import { HttpClient } from '@angular/common/http';
-import { OrderApiService, mapPaymentMethodLabel } from '../../../core/services/order-api.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import {
+  OrderApiService,
+  RevenueBreakdownStatDto,
+  mapPaymentMethodLabel,
+} from '../../../core/services/order-api.service';
 import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
-import { HttpParams } from '@angular/common/http';
 
 type ReportRange = 'today' | '7d' | '30d';
 
@@ -119,11 +124,30 @@ const RECENT_ORDERS: RecentOrderRow[] = [
   { code: 'MM-20261129-015', time: '08:18', customer: 'Nguyễn Minh Anh', method: 'Chuyển khoản', status: 'Hoàn thành', total: 164000 },
 ];
 
+function toLocalOffsetIsoString(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const offsetMin = -date.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const absMin = Math.abs(offsetMin);
+  const offH = pad(Math.floor(absMin / 60));
+  const offM = pad(absMin % 60);
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${offH}:${offM}`
+  );
+}
+
+function toLocalDateKey(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 @Component({
   selector: 'app-dashboard',
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     CurrencyPipe,
     RouterLink,
     AppIconComponent,
@@ -136,7 +160,10 @@ const RECENT_ORDERS: RecentOrderRow[] = [
   styleUrls: ['./dashboard.component.scss'],
 })
 export class DashboardComponent {
+  private readonly auth = inject(AuthService);
+
   readonly isDemoMode = environment.demoMode;
+  readonly isAdmin = this.auth.userRole().toLowerCase() === 'admin';
   readonly isLoading = signal(false);
   readonly errorMsg = signal('');
   readonly range = signal<ReportRange>('today');
@@ -154,6 +181,12 @@ export class DashboardComponent {
   readonly revenueSummaryLoading = signal(false);
   readonly revenueSummaryError = signal('');
 
+  readonly statsGroupBy = signal<'day' | 'month'>('day');
+  readonly statsCashier = signal('');
+  readonly revenueBreakdown = signal<RevenueBreakdownStatDto[]>([]);
+  readonly revenueBreakdownLoading = signal(false);
+  readonly revenueBreakdownError = signal('');
+
   constructor(
     private readonly toast: ToastService,
     private readonly store: BackofficeDataService,
@@ -161,30 +194,73 @@ export class DashboardComponent {
     private readonly catalogFacade: CatalogFacadeService,
     private readonly http: HttpClient,
   ) {
-    if (!environment.demoMode) {
+    if (!environment.demoMode && this.auth.getToken()) {
       this.loadRecentOrders();
-      this.loadLowStockAlerts();
-      this.loadBestSelling();
-      this.loadRevenueSummary();
+      this.loadRevenueBreakdown();
+      if (this.isAdmin) {
+        this.loadLowStockAlerts();
+        this.loadBestSelling();
+        this.loadRevenueSummary();
+      }
     }
   }
 
   setRange(range: ReportRange): void {
     this.range.set(range);
-    if (!environment.demoMode) this.loadRevenueSummary();
+    if (!environment.demoMode && this.auth.getToken()) {
+      this.loadRevenueBreakdown();
+      if (this.isAdmin) {
+        this.loadRevenueSummary();
+      }
+    }
+  }
+
+  private getRangeBounds(): { from: Date; to: Date } {
+    const now = new Date();
+    const from = new Date(now);
+    const days = this.range() === 'today' ? 0 : this.range() === '7d' ? 6 : 29;
+    from.setDate(from.getDate() - days);
+    from.setHours(0, 0, 0, 0);
+
+    const to = new Date(now);
+    to.setHours(23, 59, 59, 999);
+    return { from, to };
+  }
+
+  loadRevenueBreakdown(): void {
+    if (this.isDemoMode || !this.auth.getToken()) return;
+    const { from, to } = this.getRangeBounds();
+
+    this.revenueBreakdownLoading.set(true);
+    this.revenueBreakdownError.set('');
+    this.orderApi
+      .getRevenueStats({
+        groupBy: this.statsGroupBy(),
+        fromDate: toLocalOffsetIsoString(from),
+        toDate: toLocalOffsetIsoString(to),
+        createdBy: this.isAdmin ? this.statsCashier().trim() || undefined : undefined,
+      })
+      .subscribe({
+        next: (res) => {
+          this.revenueBreakdown.set(res.data ?? []);
+          this.revenueBreakdownLoading.set(false);
+        },
+        error: (err) => {
+          this.revenueBreakdown.set([]);
+          this.revenueBreakdownLoading.set(false);
+          this.revenueBreakdownError.set(
+            err?.error?.message || 'Không thể tải thống kê doanh thu theo kỳ & phương thức.',
+          );
+        },
+      });
   }
 
   private loadRevenueSummary(): void {
-    const now = new Date();
-    const from = new Date(now);
-    from.setHours(0, 0, 0, 0);
-    const days = this.range() === 'today' ? 0 : this.range() === '7d' ? 6 : 29;
-    from.setDate(from.getDate() - days);
-    const to = new Date(now);
-    to.setHours(23, 59, 59, 999);
+    if (!this.auth.getToken()) return;
+    const { from, to } = this.getRangeBounds();
     const params = new HttpParams()
-      .set('fromDate', from.toISOString())
-      .set('toDate', to.toISOString());
+      .set('fromDate', toLocalOffsetIsoString(from))
+      .set('toDate', toLocalOffsetIsoString(to));
 
     this.revenueSummaryLoading.set(true);
     this.revenueSummaryError.set('');
@@ -268,6 +344,7 @@ export class DashboardComponent {
   );
 
   loadRecentOrders(): void {
+    if (!this.auth.getToken()) return;
     this.recentOrdersLoading.set(true);
     this.recentOrdersError.set('');
     this.orderApi.getOrders({ page: 1, pageSize: 6 }).subscribe({
@@ -314,21 +391,98 @@ export class DashboardComponent {
     return this.recentOrders;
   });
 
-  readonly kpis = computed(() => {
+  readonly kpis = computed<KpiItem[]>(() => {
+    const breakdown = this.revenueBreakdown();
+    const totalOrders = breakdown.reduce((sum, r) => sum + (r.orderCount || 0), 0);
+    const totalRevenue = breakdown.reduce((sum, r) => sum + (r.revenue || 0), 0);
+
+    if (!this.isAdmin && !this.isDemoMode) {
+      return [
+        {
+          label: 'Doanh thu của tôi',
+          value: this.revenueBreakdownLoading() ? 'Đang tải…' : this.formatReportMoney(totalRevenue),
+          trend: 'Theo kỳ đang chọn',
+          positive: true,
+          tone: 'primary',
+        },
+        {
+          label: 'Số đơn đã thanh toán',
+          value: this.revenueBreakdownLoading() ? 'Đang tải…' : `${totalOrders} đơn`,
+          trend: 'Theo kỳ đang chọn',
+          positive: true,
+          tone: 'neutral',
+        },
+      ];
+    }
+
     const items = FIXED_KPI[this.range()];
     if (environment.demoMode) return items;
+
     const summary = this.revenueSummary();
-    return items.map((item, index) => index === 0
-      ? {
+    return items.map((item, index) => {
+      if (index === 0) {
+        return {
           ...item,
           value: summary
             ? this.formatReportMoney(summary.totalRevenue)
-            : this.revenueSummaryLoading() ? 'Đang tải…' : '—',
-        }
-      : item);
+            : this.revenueSummaryLoading()
+              ? 'Đang tải…'
+              : '—',
+        };
+      }
+      if (index === 1) {
+        return {
+          ...item,
+          value: this.revenueBreakdownLoading() ? 'Đang tải…' : `${totalOrders} đơn`,
+          trend: 'Theo kỳ đang chọn',
+          positive: true,
+        };
+      }
+      if (index === 2) {
+        return { ...item, value: '—', trend: 'Chưa có dữ liệu chiết khấu theo kỳ', positive: true };
+      }
+      return { ...item, value: '—', trend: 'Chưa có dữ liệu khách mới theo kỳ', positive: true };
+    });
   });
-  readonly revenueSeries = computed(() => FIXED_SERIES[this.range()]);
-  readonly paymentSplit = computed(() => FIXED_PAYMENT_SPLIT[this.range()]);
+
+  readonly revenueSeries = computed<RevenuePoint[]>(() => {
+    if (environment.demoMode) return FIXED_SERIES[this.range()];
+    return this.revenueBreakdown().map((row) => ({
+      label: row.period,
+      value: row.revenue || 0,
+    }));
+  });
+
+  readonly paymentSplit = computed<{ cashPct: number; transferPct: number; cardPct: number }>(() => {
+    if (environment.demoMode) {
+      const fixed = FIXED_PAYMENT_SPLIT[this.range()];
+      return { ...fixed, cardPct: 0 };
+    }
+
+    const breakdown = this.revenueBreakdown();
+    const todayKey = toLocalDateKey(new Date());
+    const rows =
+      this.range() === 'today' && this.statsGroupBy() === 'day'
+        ? breakdown.filter((r) => r.period === todayKey)
+        : breakdown;
+
+    const totals = rows.reduce(
+      (acc, r) => {
+        acc.cash += r.cashRevenue || 0;
+        acc.transfer += r.bankingRevenue || 0;
+        acc.card += r.cardRevenue || 0;
+        return acc;
+      },
+      { cash: 0, transfer: 0, card: 0 },
+    );
+    const sum = totals.cash + totals.transfer + totals.card;
+    if (sum <= 0) return { cashPct: 0, transferPct: 0, cardPct: 0 };
+
+    const cashPct = Math.round((totals.cash / sum) * 100);
+    const transferPct = Math.round((totals.transfer / sum) * 100);
+    const cardPct = Math.max(0, 100 - cashPct - transferPct);
+    return { cashPct, transferPct, cardPct };
+  });
 
   readonly maxRevenue = computed(() =>
     Math.max(...this.revenueSeries().map((p) => p.value), 1),
@@ -341,29 +495,25 @@ export class DashboardComponent {
     const r = this.range();
     const list = TOP_SELLING_PRODUCTS.slice(0, 5).map((p) => {
       const qty = r === 'today' ? p.soldToday : r === '7d' ? p.sold7d : p.sold30d;
-      return {
-        name: p.name,
-        unit: p.unit,
-        qty,
-        revenue: qty * p.price,
-      };
+      return { name: p.name, unit: p.unit, qty, revenue: qty * p.price };
     });
     const maxQty = Math.max(...list.map((x) => x.qty), 1);
     return list.map((x) => ({ ...x, pct: Math.round((x.qty / maxQty) * 100) }));
   });
 
-  // Tham số SVG donut (r=42, C = 2*pi*42 ≈ 263.89)
-  readonly donutCircumference = 263.89;
+  readonly donutCircumference = 2 * Math.PI * 42;
   readonly cashDash = computed(() => (this.paymentSplit().cashPct / 100) * this.donutCircumference);
 
   exportCsv(): void {
     const rLabel = this.range() === 'today' ? 'Hom_nay' : this.range() === '7d' ? '7_ngay' : '30_ngay';
+    const ordersForCsv = this.displayRecentOrders();
     const lines: string[] = [
       'Nhóm,Chỉ tiêu,Giá trị,Ghi chú',
       ...this.kpis().map((k) => `"KPI","${k.label}","${k.value}","${k.trend}"`),
-      ...this.revenueSeries().map((p) => `"Doanh thu","${p.label}","${p.value}","VND"`),
-      ...this.topProducts().map((t) => `"Top sản phẩm","${t.name}","${t.qty} ${t.unit}","${t.revenue} VND"`),
-      ...this.recentOrders.map((o) => `"Đơn gần đây","${o.code} (${o.time})","${o.total} VND","${o.method} - ${o.status}"`),
+      ...this.revenueBreakdown().map(
+        (r) => `"Doanh thu kỳ","${r.period}","${r.revenue} VND","Đơn: ${r.orderCount} | TM: ${r.cashRevenue} | CK: ${r.bankingRevenue} | Thẻ: ${r.cardRevenue}"`,
+      ),
+      ...ordersForCsv.map((o) => `"Đơn gần đây","${o.code} (${o.time})","${o.total} VND","${o.method} - ${o.status}"`),
     ];
     const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
