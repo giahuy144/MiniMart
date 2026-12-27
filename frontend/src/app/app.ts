@@ -50,6 +50,7 @@ export class App {
   // Chỉ hiển thị các mục đã có route/API thật theo quyết định đã duyệt.
   readonly navItems: NavItem[] = [
     { path: '/reports', label: 'Tổng quan', icon: 'grid', roles: ['Admin'] },
+    { path: '/reports', label: 'Doanh thu của tôi', icon: 'chart', roles: ['Cashier'] },
     { path: '/pos', label: 'Bán hàng tại quầy', icon: 'cart', roles: ['Admin', 'Cashier'], badge: 'POS' },
     { path: '/products', label: 'Sản phẩm', icon: 'box', roles: ['Admin', 'Cashier'] },
     { path: '/inventory', label: 'Quản lý kho', icon: 'warehouse', roles: ['Admin', 'Stockkeeper'] },
@@ -69,7 +70,7 @@ export class App {
   readonly pageTitle = computed(() => {
     const url = this.currentUrl().split('?')[0];
     if (url === '/profile' || url.startsWith('/profile/')) return 'Hồ sơ cá nhân';
-    const match = this.navItems.find((item) => url === item.path || url.startsWith(`${item.path}/`));
+    const match = this.visibleNav().find((item) => url === item.path || url.startsWith(`${item.path}/`));
     return match?.label ?? 'MiniMart';
   });
 

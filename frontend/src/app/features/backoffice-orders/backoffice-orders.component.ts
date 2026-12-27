@@ -6,6 +6,7 @@ import { BackOrder, BackofficeDataService } from '../../core/services/backoffice
 import {
   OrderApiDto,
   OrderApiService,
+  QrPaymentInfoDto,
   mapOrderStatusLabel,
   mapPaymentMethodLabel,
 } from '../../core/services/order-api.service';
@@ -49,6 +50,10 @@ export class BackofficeOrdersComponent {
   readonly cancelTarget = signal<BackOrder | null>(null);
   readonly cancelReason = signal('Khách yêu cầu hủy đơn');
   readonly cancelling = signal(false);
+
+  readonly confirmingId = signal<string | null>(null);
+  readonly qrPreview = signal<QrPaymentInfoDto | null>(null);
+  readonly confirmTxnRef = signal('');
 
   private readonly rawIdByCode = new Map<string, string>();
   private searchTimer?: ReturnType<typeof setTimeout>;
@@ -166,6 +171,71 @@ export class BackofficeOrdersComponent {
     if (!this.isDemoMode) {
       this.loadFromApi();
     }
+  }
+
+  openQrModal(order: BackOrder): void {
+    if (this.isDemoMode) return;
+    const rawId = this.rawIdByCode.get(order.id) ?? order.id;
+    this.confirmTxnRef.set('');
+    this.orderApi.getOrderQr(rawId).subscribe({
+      next: (res) => {
+        if (!res.success || !res.data) {
+          this.toast.show(res.message || 'Không tải được mã QR.', 'warning');
+          return;
+        }
+        this.qrPreview.set(res.data);
+      },
+      error: (err) => this.toast.show(this.extractError(err, 'Không tải được mã QR.'), 'danger'),
+    });
+  }
+
+  confirmOrderPayment(order: BackOrder): void {
+    if (this.isDemoMode) return;
+    const rawId = this.rawIdByCode.get(order.id) ?? order.id;
+    if (this.confirmingId() === rawId) return;
+
+    this.confirmingId.set(rawId);
+    this.orderApi
+      .confirmPayment(rawId, {
+        transactionReference: this.confirmTxnRef().trim() || undefined,
+      })
+      .subscribe({
+        next: () => {
+          this.confirmingId.set(null);
+          this.qrPreview.set(null);
+          this.confirmTxnRef.set('');
+          this.toast.show(`Đã xác nhận thanh toán cho đơn ${order.id}.`, 'success');
+          this.loadFromApi();
+        },
+        error: (err) => {
+          this.confirmingId.set(null);
+          this.toast.show(this.extractError(err, 'Không thể xác nhận thanh toán.'), 'danger');
+        },
+      });
+  }
+
+  confirmQrPreviewPayment(): void {
+    const qr = this.qrPreview();
+    if (!qr || this.confirmingId() === qr.orderId) return;
+
+    this.confirmingId.set(qr.orderId);
+    this.orderApi
+      .confirmPayment(qr.orderId, {
+        transactionReference: this.confirmTxnRef().trim() || undefined,
+      })
+      .subscribe({
+        next: () => {
+          this.confirmingId.set(null);
+          this.qrPreview.set(null);
+          this.confirmTxnRef.set('');
+          this.toast.show(`Đã xác nhận thanh toán QR cho đơn ${qr.orderNumber}.`, 'success');
+          this.loadFromApi();
+        },
+        error: (err) => {
+          this.confirmingId.set(null);
+          this.toast.show(this.extractError(err, 'Không thể xác nhận thanh toán QR.'), 'danger');
+        },
+      });
   }
 
   openCancel(order: BackOrder): void {
