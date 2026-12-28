@@ -438,7 +438,7 @@ public class ProductsController : ControllerBase
         product.CategoryId = dto.CategoryId;
         product.SupplierId = dto.SupplierId;
         product.Status = dto.Status;
-        product.ExpiryDate = dto.ExpiryDate ?? product.ExpiryDate;
+        product.ExpiryDate = dto.ExpiryDate;
         product.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();

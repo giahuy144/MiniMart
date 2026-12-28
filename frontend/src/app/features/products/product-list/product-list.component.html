@@ -6,16 +6,25 @@
             <p class="bo-prod-sub">Quản lý dễ dàng, vận hành hiệu quả cùng MiniMart.</p>
         </div>
         @if (isAdmin()) {
-        <button type="button" class="bo-btn-primary" (click)="openAddForm()">
-            <app-icon name="plus" [size]="16" />
-            Thêm sản phẩm
-        </button> }
+        <div class="bo-prod-header-actions" style="display: flex; gap: 8px; align-items: center;">
+            @if (!isDemoMode) {
+            <button type="button" class="bo-btn-secondary" (click)="openCategoryForm()">
+                <app-icon name="plus" [size]="16" />
+                Thêm danh mục
+            </button>
+            }
+            <button type="button" class="bo-btn-primary" (click)="openAddForm()">
+                <app-icon name="plus" [size]="16" />
+                Thêm sản phẩm
+            </button>
+        </div>
+        }
     </div>
 
     <div class="search-row">
         <div class="search-wrap">
             <app-icon class="search-icon" name="search" [size]="18" />
-            <input id="bo-product-search" type="text" class="bo-field search-input" [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Tìm tên sản phẩm hoặc danh mục..." aria-label="Tìm sản phẩm" />
+            <input id="bo-product-search" type="text" class="bo-field search-input" [ngModel]="search()" (ngModelChange)="onSearchInput($event)" placeholder="Tìm tên sản phẩm hoặc danh mục..." aria-label="Tìm sản phẩm" />
             <kbd class="search-kbd">F2</kbd>
         </div>
     </div>
@@ -96,6 +105,8 @@
                         <button type="button" class="bo-btn-icon" (click)="addToCart(p)" [attr.aria-label]="'Thêm ' + p.name">
                             <app-icon name="plus" [size]="16" />
                         </button> } @else {
+                        @if (isAdmin() && !isDemoMode) {
+                        <button type="button" class="bo-btn-secondary btn-sm" (click)="openEditForm(p)">Sửa</button> }
                         <button type="button" class="bo-btn-secondary btn-sm" (click)="openProductDetail(p)">Chi tiết</button> }
                     </td>
                 </tr>
@@ -114,7 +125,8 @@
         </div>
     </div>
 
-    <!-- Modal thêm sản phẩm cho Admin -->
+    @if (isDemoMode) {
+    <!-- Modal thêm sản phẩm cho Admin (chế độ demo) -->
     <app-modal [open]="showAddForm()" title="Thêm sản phẩm" [maxWidth]="500" (closed)="showAddForm.set(false)">
         <form #boProductForm="ngForm" class="bo-prod-form" (ngSubmit)="saveProduct()">
             <label class="bo-form-label">Tên sản phẩm *
@@ -143,6 +155,7 @@
             </div>
         </form>
     </app-modal>
+    }
 </section>
 } @else {
 <section class="store-page">
@@ -338,12 +351,12 @@
         <input
           type="search"
           [ngModel]="search()"
-          (ngModelChange)="search.set($event)"
+          (ngModelChange)="onSearchInput($event)"
           placeholder="Tìm tên sản phẩm, danh mục hoặc mã SKU..."
           aria-label="Tìm sản phẩm"
         />
         @if (search()) {
-          <button type="button" class="search-clear-btn" (click)="search.set('')" aria-label="Xóa từ khóa">
+          <button type="button" class="search-clear-btn" (click)="onSearchInput('')" aria-label="Xóa từ khóa">
             <app-icon name="close" [size]="14" />
           </button>
         }
@@ -571,7 +584,7 @@
         <div class="store-footer-bottom">© MiniMart · Giá đã bao gồm VAT</div>
     </footer>
     </section>
-    @if (showAddForm()) {
+    @if (isDemoMode && showAddForm()) {
     <div class="modal-backdrop" (click)="showAddForm.set(false)">
         <section class="product-modal add-product-modal" role="dialog" aria-modal="true" aria-label="Thêm sản phẩm" (click)="$event.stopPropagation()">
             <button class="modal-close" type="button" aria-label="Đóng" (click)="showAddForm.set(false)">×</button>
@@ -599,4 +612,93 @@
         </section>
     </div>
     }
+}
+
+@if (!isDemoMode) {
+<!-- Modal thêm danh mục cho Admin -->
+<app-modal [open]="showCategoryForm()" title="Thêm danh mục" [maxWidth]="440" (closed)="showCategoryForm.set(false)">
+    <form #boCategoryForm="ngForm" class="bo-prod-form" (ngSubmit)="saveCategory()">
+        @if (categoryFormError()) {
+        <div class="bo-form-error" role="alert" style="color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 13px;">
+            {{ categoryFormError() }}
+        </div>
+        }
+        <label class="bo-form-label">Tên danh mục *
+            <input name="categoryName" class="bo-field" [(ngModel)]="categoryForm.name" required placeholder="Ví dụ: Đồ uống" />
+        </label>
+        <label class="bo-form-label">Mô tả
+            <textarea name="categoryDescription" rows="3" class="bo-field" [(ngModel)]="categoryForm.description"></textarea>
+        </label>
+        <div class="bo-form-actions">
+            <button type="button" class="bo-btn-secondary" (click)="showCategoryForm.set(false)">Hủy</button>
+            <button type="submit" class="bo-btn-primary" [disabled]="boCategoryForm.invalid || isSavingCategory()">
+                {{ isSavingCategory() ? 'Đang lưu...' : 'Lưu danh mục' }}
+            </button>
+        </div>
+    </form>
+</app-modal>
+
+<!-- Modal thêm / sửa sản phẩm cho Admin -->
+<app-modal [open]="showAddForm()" [title]="editingProductId() ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm'" [maxWidth]="540" (closed)="showAddForm.set(false)">
+    <form #boProductForm="ngForm" class="bo-prod-form" (ngSubmit)="saveProduct()">
+        @if (productFormError()) {
+        <div class="bo-form-error" role="alert" style="color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 13px;">
+            {{ productFormError() }}
+        </div>
+        }
+        <label class="bo-form-label">Tên sản phẩm *
+            <input name="name" class="bo-field" [(ngModel)]="adminForm.name" required />
+        </label>
+        <div class="bo-form-row">
+            <label class="bo-form-label">Mã vạch (Barcode) *
+                <input name="barcode" class="bo-field" [(ngModel)]="adminForm.barcode" required placeholder="8934673..." />
+            </label>
+            <label class="bo-form-label">SKU
+                <input name="sku" class="bo-field" [(ngModel)]="adminForm.sku" placeholder="Tự tạo nếu để trống" />
+            </label>
+        </div>
+        <div class="bo-form-row">
+            <label class="bo-form-label">Danh mục *
+                <select name="categoryId" class="bo-field" [(ngModel)]="adminForm.categoryId" required>
+                    @for (cat of categoriesList(); track cat.id) {
+                    <option [ngValue]="cat.id">{{ cat.name }}</option>
+                    }
+                </select>
+            </label>
+            <label class="bo-form-label">Đơn vị *
+                <input name="unit" class="bo-field" [(ngModel)]="adminForm.unit" required placeholder="Chai, Hộp, Cái..." />
+            </label>
+        </div>
+        <div class="bo-form-row">
+            <label class="bo-form-label">Giá nhập (VNĐ)
+                <input name="costPrice" type="number" min="0" class="bo-field" [(ngModel)]="adminForm.costPrice" />
+            </label>
+            <label class="bo-form-label">Giá bán (VNĐ) *
+                <input name="sellingPrice" type="number" min="1" class="bo-field" [(ngModel)]="adminForm.sellingPrice" required />
+            </label>
+        </div>
+        <div class="bo-form-row">
+            <label class="bo-form-label">Hạn sử dụng (tùy chọn)
+                <input name="expiryDate" type="date" class="bo-field" [(ngModel)]="adminForm.expiryDate" />
+            </label>
+            @if (editingProductId()) {
+            <label class="bo-form-label">Trạng thái
+                <select name="status" class="bo-field" [(ngModel)]="adminForm.status">
+                    <option value="Active">Đang kinh doanh</option>
+                    <option value="Discontinued">Ngừng kinh doanh</option>
+                </select>
+            </label>
+            }
+        </div>
+        <label class="bo-form-label">Mô tả
+            <textarea name="description" rows="3" class="bo-field" [(ngModel)]="adminForm.description"></textarea>
+        </label>
+        <div class="bo-form-actions">
+            <button type="button" class="bo-btn-secondary" (click)="showAddForm.set(false)">Hủy</button>
+            <button type="submit" class="bo-btn-primary" [disabled]="boProductForm.invalid || isSavingProduct()">
+                {{ isSavingProduct() ? 'Đang lưu...' : 'Lưu sản phẩm' }}
+            </button>
+        </div>
+    </form>
+</app-modal>
 }

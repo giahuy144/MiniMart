@@ -9,7 +9,7 @@ import { PackIllustrationComponent } from '../../../shared/components/pack-illus
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { ToastService } from '../../../core/services/toast.service';
-import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { CategoryApiDto, ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
 import { CatalogFacadeService } from '../../../core/services/catalog-facade.service';
 import { InventoryApiService, PublicProductAvailabilityApiDto } from '../../../core/services/inventory-api.service';
 import { environment } from '../../../../environments/environment';
@@ -191,6 +191,16 @@ export class ProductListComponent implements OnDestroy {
   readonly isDemoMode = environment.demoMode;
   readonly isLoadingApi = signal(false);
   readonly apiError = signal('');
+  readonly isSavingProduct = signal(false);
+  readonly productFormError = signal('');
+  readonly editingProductId = signal<number | null>(null);
+  readonly showCategoryForm = signal(false);
+  readonly isSavingCategory = signal(false);
+  readonly categoryFormError = signal('');
+  readonly categoriesList = signal<CategoryApiDto[]>([]);
+  readonly debouncedSearch = signal('');
+  private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  categoryForm = { name: '', description: '' };
   readonly apiProducts = signal<StoreProduct[]>([]);
   readonly expiryOffers = computed(() =>
     this.apiProducts()
@@ -224,6 +234,7 @@ export class ProductListComponent implements OnDestroy {
   readonly sortBy = signal<'default' | 'price' | 'name'>('default');
   readonly tableView = signal(false);
   newProduct: StoreProduct = this.emptyProduct();
+  adminForm = this.emptyAdminForm();
   readonly customerCategoryChips = computed<Array<{ label: string; count: number }>>(() => {
     const source = !this.isDemoMode ? this.apiProducts() : this.products();
     if (this.isDemoMode) {
@@ -246,7 +257,7 @@ export class ProductListComponent implements OnDestroy {
 
     readonly filteredProducts = computed(() => {
     const source = !this.isDemoMode ? this.apiProducts() : this.products();
-    const q = this.normalizeCompare(this.search());
+    const q = this.normalizeCompare(this.debouncedSearch());
     const sel = this.normalizeCompare(this.selectedCategory());
     const onlyDeals = this.onlyExpiryDeals();
     const list = source.filter((p) => {
@@ -281,7 +292,7 @@ export class ProductListComponent implements OnDestroy {
   });
   readonly boFilteredProducts = computed(() => {
     const source = !this.isDemoMode && this.isBackoffice() ? this.apiProducts() : this.products();
-    const q = this.search().trim().toLocaleLowerCase('vi');
+    const q = this.debouncedSearch().trim().toLocaleLowerCase('vi');
     const list = source.filter(
       (p) =>
         (this.selectedCategory() === 'Tất cả' || p.category === this.selectedCategory()) &&
@@ -303,6 +314,7 @@ export class ProductListComponent implements OnDestroy {
   ) {
     if (!this.isDemoMode) {
       this.loadBackofficeProducts();
+      this.loadCategories();
       if (this.auth.isLoggedIn()) {
         this.loadActivePromotions();
       }
@@ -475,6 +487,9 @@ export class ProductListComponent implements OnDestroy {
     if (this.heroTimer) {
       clearInterval(this.heroTimer);
     }
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+    }
   }
 
   setHeroSlide(index: number): void {
@@ -515,6 +530,7 @@ export class ProductListComponent implements OnDestroy {
 
   clearCustomerFilters(): void {
     this.search.set('');
+    this.debouncedSearch.set('');
     this.selectedCategory.set('Tất cả');
     this.onlyExpiryDeals.set(false);
     this.customerSortBy.set('default');
@@ -522,6 +538,7 @@ export class ProductListComponent implements OnDestroy {
   
   clearFilters(): void {
     this.search.set('');
+    this.debouncedSearch.set('');
     this.selectedCategory.set('Tất cả');
     this.sortBy.set('default');
     this.onlyExpiryDeals.set(false);
@@ -543,11 +560,128 @@ export class ProductListComponent implements OnDestroy {
     }, 1300);
   }
 
+  onSearchInput(value: string): void {
+    this.search.set(value);
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+    }
+    this.searchDebounceTimer = setTimeout(() => {
+      this.debouncedSearch.set(value);
+    }, 300);
+  }
+
+  openCategoryForm(): void {
+    this.categoryForm = { name: '', description: '' };
+    this.categoryFormError.set('');
+    this.isSavingCategory.set(false);
+    this.showCategoryForm.set(true);
+  }
+
+  saveCategory(): void {
+    const name = this.categoryForm.name.trim();
+    if (!name) {
+      this.categoryFormError.set('Tên danh mục không được để trống hoặc chỉ có khoảng trắng.');
+      return;
+    }
+    const duplicate = this.categoriesList().some(
+      (c) => c.name.trim().toLocaleLowerCase('vi') === name.toLocaleLowerCase('vi'),
+    );
+    if (duplicate) {
+      this.categoryFormError.set('Danh mục này đã tồn tại.');
+      return;
+    }
+    if (this.isSavingCategory()) return;
+
+    this.categoryFormError.set('');
+    this.isSavingCategory.set(true);
+    this.productApi
+      .createCategory({ name, description: this.categoryForm.description.trim() })
+      .subscribe({
+        next: (res) => {
+          this.isSavingCategory.set(false);
+          if (!res?.success || !res.data) {
+            const msg = res?.message || 'Thêm danh mục thất bại.';
+            this.categoryFormError.set(msg);
+            this.toast.show(msg, 'danger');
+            return;
+          }
+          this.categoriesList.update((list) => [...list, res.data!]);
+          if (this.showAddForm() && !this.adminForm.categoryId) {
+            this.adminForm.categoryId = res.data.id;
+          }
+          this.showCategoryForm.set(false);
+          this.toast.show(`Đã thêm danh mục "${res.data.name}".`, 'success');
+        },
+        error: (err) => {
+          this.isSavingCategory.set(false);
+          const msg = err?.error?.message || err?.message || 'Thêm danh mục thất bại.';
+          this.categoryFormError.set(msg);
+          this.toast.show(msg, 'danger');
+        },
+      });
+  }
+
+  private loadCategories(): void {
+    this.productApi.getCategories().subscribe({
+      next: (cats) => this.categoriesList.set(cats),
+      error: () => {
+        // Ignore silent category load failure; user will see empty select
+      },
+    });
+  }
+
   openAddForm(): void {
+    if (!this.isDemoMode) {
+      this.editingProductId.set(null);
+      this.productFormError.set('');
+      this.adminForm = this.emptyAdminForm();
+      const firstCat = this.categoriesList()[0];
+      if (firstCat) {
+        this.adminForm.categoryId = firstCat.id;
+      }
+      this.imagePreview.set('');
+      this.imagePreviews.set([]);
+      this.showAddForm.set(true);
+      return;
+    }
     this.newProduct = this.emptyProduct();
     this.imagePreview.set('');
     this.imagePreviews.set([]);
     this.showAddForm.set(true);
+  }
+
+  openEditForm(p: StoreProduct): void {
+    const id = Number(p.id);
+    if (!id) return;
+    this.editingProductId.set(id);
+    this.productFormError.set('');
+    this.isSavingProduct.set(false);
+    this.productApi.getProductById(id).subscribe({
+      next: (res) => {
+        const dto = res?.data;
+        if (!dto) {
+          this.toast.show(res?.message || 'Không tìm thấy thông tin sản phẩm.', 'danger');
+          return;
+        }
+        this.adminForm = {
+          barcode: dto.barcode ?? '',
+          sku: dto.sku ?? '',
+          name: dto.name ?? '',
+          categoryId: dto.categoryId ?? null,
+          unit: dto.unit ?? 'Cái',
+          costPrice: dto.costPrice ?? 0,
+          sellingPrice: dto.sellingPrice ?? 0,
+          imageUrl: dto.imageUrl ?? '',
+          description: dto.description ?? '',
+          status: dto.status || 'Active',
+          expiryDate: dto.expiryDate ? dto.expiryDate.slice(0, 10) : '',
+        };
+        this.showAddForm.set(true);
+      },
+      error: (err) => {
+        this.toast.show(err?.error?.message || 'Không thể tải thông tin sản phẩm.', 'danger');
+      },
+    });
   }
 
   removePreviewImage(index: number): void {
@@ -577,6 +711,92 @@ export class ProductListComponent implements OnDestroy {
   }
 
   saveProduct(): void {
+    if (!this.isDemoMode) {
+      const f = this.adminForm;
+      if (!f.name.trim() || !f.barcode.trim() || !f.categoryId || !f.unit.trim() || f.sellingPrice <= 0) {
+        this.productFormError.set('Vui lòng nhập đầy đủ Tên, Barcode, Danh mục, Đơn vị và Giá bán > 0.');
+        return;
+      }
+      this.productFormError.set('');
+      this.isSavingProduct.set(true);
+      const expiryDate = f.expiryDate ? f.expiryDate : null;
+      const editId = this.editingProductId();
+
+      if (editId !== null) {
+        this.productApi
+          .updateProduct(editId, {
+            barcode: f.barcode.trim(),
+            sku: f.sku.trim(),
+            name: f.name.trim(),
+            description: f.description ?? '',
+            unit: f.unit.trim(),
+            costPrice: Number(f.costPrice) || 0,
+            sellingPrice: Number(f.sellingPrice),
+            imageUrl: f.imageUrl ?? '',
+            categoryId: Number(f.categoryId),
+            status: f.status || 'Active',
+            expiryDate,
+          })
+          .subscribe({
+            next: (res) => {
+              this.isSavingProduct.set(false);
+              if (!res?.success) {
+                const msg = res?.message || 'Cập nhật sản phẩm thất bại.';
+                this.productFormError.set(msg);
+                this.toast.show(msg, 'danger');
+                return;
+              }
+              this.showAddForm.set(false);
+              this.toast.show(`Đã cập nhật sản phẩm "${f.name.trim()}".`, 'success');
+              this.catalogFacade.invalidate();
+              this.loadBackofficeProducts();
+            },
+            error: (err) => {
+              this.isSavingProduct.set(false);
+              const msg = err?.error?.message || err?.message || 'Cập nhật sản phẩm thất bại.';
+              this.productFormError.set(msg);
+              this.toast.show(msg, 'danger');
+            },
+          });
+      } else {
+        this.productApi
+          .createProduct({
+            barcode: f.barcode.trim(),
+            sku: f.sku.trim(),
+            name: f.name.trim(),
+            description: f.description ?? '',
+            unit: f.unit.trim(),
+            costPrice: Number(f.costPrice) || 0,
+            sellingPrice: Number(f.sellingPrice),
+            imageUrl: f.imageUrl ?? '',
+            categoryId: Number(f.categoryId),
+            expiryDate,
+          })
+          .subscribe({
+            next: (res) => {
+              this.isSavingProduct.set(false);
+              if (!res?.success) {
+                const msg = res?.message || 'Thêm sản phẩm thất bại.';
+                this.productFormError.set(msg);
+                this.toast.show(msg, 'danger');
+                return;
+              }
+              this.showAddForm.set(false);
+              this.toast.show(`Đã thêm sản phẩm "${f.name.trim()}".`, 'success');
+              this.catalogFacade.invalidate();
+              this.loadBackofficeProducts();
+            },
+            error: (err) => {
+              this.isSavingProduct.set(false);
+              const msg = err?.error?.message || err?.message || 'Thêm sản phẩm thất bại.';
+              this.productFormError.set(msg);
+              this.toast.show(msg, 'danger');
+            },
+          });
+      }
+      return;
+    }
+
     const product = this.newProduct;
     if (!product.name.trim() || !product.category.trim() || !product.unit.trim() || product.price <= 0) return;
     const saved = { ...product, id: `custom-${Date.now()}`, mark: product.name.trim().slice(0, 12), tone: 'mint' };
@@ -585,6 +805,22 @@ export class ProductListComponent implements OnDestroy {
     localStorage.setItem('minimart_products', JSON.stringify(updated));
     this.showAddForm.set(false);
     this.toast.show(`Đã thêm sản phẩm "${saved.name}".`, 'success');
+  }
+
+  private emptyAdminForm() {
+    return {
+      barcode: '',
+      sku: '',
+      name: '',
+      categoryId: null as number | null,
+      unit: 'Cái',
+      costPrice: 0,
+      sellingPrice: 0,
+      imageUrl: '',
+      description: '',
+      status: 'Active',
+      expiryDate: '',
+    };
   }
 
   private emptyProduct(): StoreProduct {
