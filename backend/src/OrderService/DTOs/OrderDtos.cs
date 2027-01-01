@@ -16,6 +16,7 @@ public class CardPaymentInfoDto
     [RegularExpression(@"^\d{4}$", ErrorMessage = "4 số cuối thẻ phải gồm đúng 4 chữ số.")]
     public string? CardLast4 { get; set; }
 
+    [MaxLength(50, ErrorMessage = "Loại thẻ tối đa 50 ký tự.")]
     public string? CardBrand { get; set; }
     public string? AuthCode { get; set; }
 }

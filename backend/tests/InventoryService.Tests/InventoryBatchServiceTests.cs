@@ -133,12 +133,30 @@ public class InventoryBatchServiceTests
 
         var service = new InventoryService.Services.InventoryService(context);
         var result = await service.DisposeBatchAsync(
-            batch.Id, "Hết hạn", "DSP-1", CancellationToken.None);
+            batchId: batch.Id,
+            reason: "Hết hạn",
+            createdBy: "test",
+            referenceCode: "DSP-1",
+            cancellationToken: CancellationToken.None);
+
+        // Trước khi duyệt: biên bản ở trạng thái PENDING, lô hàng và tồn kho chưa bị trừ
+        Assert.Equal(DisposalRecordStatus.PENDING, result.Status);
+        Assert.Equal(6, result.Quantity);
+        Assert.Equal(7500m, result.LossAmount);
+        Assert.Equal(StockBatchStatus.NORMAL, batch.Status);
+        Assert.Equal(6, batch.RemainingQuantity);
+        Assert.Equal(0, (await context.InventoryItems.SingleAsync()).TotalQuantity); // lô đã hết hạn nên không tính vào tồn kho khả dụng
+        Assert.Equal(0m, await service.GetDisposalLossAsync(null, null, CancellationToken.None));
+
+        // Sau khi Admin duyệt: lô hàng chuyển sang DISPOSED, tồn kho về 0 và ghi nhận lỗ
+        var approved = await service.ApproveDisposalRecordAsync(result.Id, "admin", CancellationToken.None);
         var loss = await service.GetDisposalLossAsync(null, null, CancellationToken.None);
 
-        Assert.Equal(6, result.Quantity);
-        Assert.Equal(7500m, result.Amount);
+        Assert.Equal(DisposalRecordStatus.APPROVED, approved.Status);
+        Assert.Equal(6, approved.Quantity);
+        Assert.Equal(7500m, approved.LossAmount);
         Assert.Equal(StockBatchStatus.DISPOSED, batch.Status);
+        Assert.Equal(0, batch.RemainingQuantity);
         Assert.Equal(0, (await context.InventoryItems.SingleAsync()).TotalQuantity);
         Assert.Equal(7500m, loss);
         Assert.Equal(StockTransactionType.DISPOSAL, (await context.StockTransactions.SingleAsync()).Type);
@@ -162,11 +180,32 @@ public class InventoryBatchServiceTests
         await context.SaveChangesAsync();
 
         var service = new InventoryService.Services.InventoryService(context);
-        var result = await service.ReturnToSupplierAsync(batch.Id, "RTN-1", CancellationToken.None);
+        var result = await service.ReturnToSupplierAsync(
+            batchId: batch.Id,
+            reason: "Trả nhà cung cấp",
+            createdBy: "test",
+            referenceCode: "RTN-1",
+            cancellationToken: CancellationToken.None);
+
+        // Trước khi duyệt: biên bản ở trạng thái PENDING, lô hàng và tồn kho chưa bị trừ
+        Assert.Equal(DisposalRecordStatus.PENDING, result.Status);
+        Assert.Equal(4, result.Quantity);
+        Assert.Equal(2500m, result.CostPrice);
+        Assert.Equal(0m, result.LossAmount);
+        Assert.Equal(StockBatchStatus.NORMAL, batch.Status);
+        Assert.Equal(4, batch.RemainingQuantity);
+        Assert.Equal(4, (await context.InventoryItems.SingleAsync()).TotalQuantity);
+
+        // Sau khi Admin duyệt: lô chuyển RETURNED_TO_SUPPLIER, không tính lỗ (LossAmount = 0)
+        // Lưu ý: DisposalRecord chưa có cột riêng cho số tiền thu hồi, chỉ tính được qua Quantity * CostPrice
+        var approved = await service.ApproveDisposalRecordAsync(result.Id, "admin", CancellationToken.None);
         var loss = await service.GetDisposalLossAsync(null, null, CancellationToken.None);
 
-        Assert.Equal(10000m, result.Amount);
+        Assert.Equal(DisposalRecordStatus.APPROVED, approved.Status);
+        Assert.Equal(0m, approved.LossAmount);
+        Assert.Equal(10000m, approved.Quantity * approved.CostPrice);
         Assert.Equal(StockBatchStatus.RETURNED_TO_SUPPLIER, batch.Status);
+        Assert.Equal(0, batch.RemainingQuantity);
         Assert.Equal(0, (await context.InventoryItems.SingleAsync()).TotalQuantity);
         Assert.Equal(0m, loss);
         Assert.Equal(StockTransactionType.RETURN_SUPPLIER, (await context.StockTransactions.SingleAsync()).Type);

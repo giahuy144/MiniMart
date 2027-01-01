@@ -187,8 +187,161 @@ public class OrderOrchestrationServiceTests
         }, "cashier");
 
         Assert.False(result.Success);
+        Assert.Contains(calledUrls, u => u.Contains("/api/inventory/deduct"));
+        Assert.DoesNotContain(calledUrls, u => u.Contains("/api/customers/1/points/redeem"));
+        Assert.DoesNotContain(calledUrls, u => u.Contains("/api/customers/1/points/rollback"));
+    }
+
+    private sealed class ThrowingOnceOrderDbContext : OrderDbContext
+    {
+        private bool _hasThrown;
+
+        public ThrowingOnceOrderDbContext(DbContextOptions<OrderDbContext> options) : base(options) { }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (!_hasThrown)
+            {
+                _hasThrown = true;
+                throw new InvalidOperationException("Simulated DB failure after redeeming points");
+            }
+            return base.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task ProcessOrderCheckoutAsync_ShouldRollbackPointsAndInventory_WhenSaveFailsAfterRedeem()
+    {
+        var dbOptions = new DbContextOptionsBuilder<OrderDbContext>()
+            .UseInMemoryDatabase(nameof(ProcessOrderCheckoutAsync_ShouldRollbackPointsAndInventory_WhenSaveFailsAfterRedeem))
+            .Options;
+        await using var context = new ThrowingOnceOrderDbContext(dbOptions);
+        var calledUrls = new List<string>();
+        string? redeemOrderId = null;
+        int? redeemPoints = null;
+        string? rollbackPointsOrderId = null;
+        string? rollbackInventoryOrderId = null;
+        int? rollbackInventoryQty = null;
+
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) =>
+            {
+                var url = req.RequestUri!.ToString();
+                calledUrls.Add(url);
+
+                if (url.Contains("/api/customers/1/points/redeem"))
+                {
+                    var body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    redeemOrderId = doc.RootElement.GetProperty("orderId").GetString();
+                    redeemPoints = doc.RootElement.GetProperty("points").GetInt32();
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(ApiResponse<RedeemPointsTempDto>.Ok(new RedeemPointsTempDto { DiscountAmount = 10000m }))
+                    };
+                }
+
+                if (url.Contains("/api/customers/1/points/rollback"))
+                {
+                    var body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    rollbackPointsOrderId = doc.RootElement.GetProperty("orderId").GetString();
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(ApiResponse<bool>.Ok(true))
+                    };
+                }
+
+                if (url.Contains("/api/customers/1"))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(ApiResponse<CustomerTempDto>.Ok(new CustomerTempDto { Id = 1, IsActive = true }))
+                    };
+                }
+
+                if (url.Contains("/api/products/1"))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(ApiResponse<ProductTempDto>.Ok(new ProductTempDto
+                        {
+                            Id = 1,
+                            Barcode = "893001",
+                            Name = "Sữa tươi",
+                            SellingPrice = 50000m,
+                            Status = "Active"
+                        }))
+                    };
+                }
+
+                if (url.Contains("/api/inventory/deduct"))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(new
+                        {
+                            success = true,
+                            data = new
+                            {
+                                allocations = new[]
+                                {
+                                    new { productId = 1, quantity = 2, appliedDiscountPercent = 0 }
+                                }
+                            }
+                        })
+                    };
+                }
+
+                if (url.Contains("/api/inventory/rollback"))
+                {
+                    var body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    rollbackInventoryOrderId = doc.RootElement.GetProperty("orderId").GetString();
+                    rollbackInventoryQty = doc.RootElement.GetProperty("items")[0].GetProperty("quantity").GetInt32();
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(ApiResponse<bool>.Ok(true))
+                    };
+                }
+
+                if (url.Contains("/api/promotions"))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(new { success = true, data = Array.Empty<object>() })
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            });
+
+        var factoryMock = new Mock<IHttpClientFactory>();
+        factoryMock.Setup(f => f.CreateClient(It.IsAny<string>()))
+            .Returns(() => new HttpClient(handlerMock.Object));
+
+        var service = new OrderOrchestrationService(context, factoryMock.Object, CreateConfig(), NullLogger<OrderOrchestrationService>.Instance);
+
+        var result = await service.ProcessOrderCheckoutAsync(new CreateOrderRequestDto
+        {
+            CustomerId = 1,
+            RedeemPoints = 10,
+            Items = new List<CreateOrderItemDto> { new() { ProductId = 1, Quantity = 2 } }
+        }, "cashier");
+
+        Assert.False(result.Success);
         Assert.Contains(calledUrls, u => u.Contains("/api/customers/1/points/redeem"));
+        Assert.Equal(10, redeemPoints);
         Assert.Contains(calledUrls, u => u.Contains("/api/customers/1/points/rollback"));
+        Assert.Equal(redeemOrderId, rollbackPointsOrderId);
+        Assert.Contains(calledUrls, u => u.Contains("/api/inventory/rollback"));
+        Assert.Equal(redeemOrderId, rollbackInventoryOrderId);
+        Assert.Equal(2, rollbackInventoryQty);
     }
 
     [Fact]
@@ -301,7 +454,19 @@ public class OrderOrchestrationServiceTests
             context,
             Mock.Of<IOrderOrchestrationService>(),
             Mock.Of<IHttpClientFactory>(),
-            CreateConfig());
+            CreateConfig())
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+                {
+                    User = new System.Security.Claims.ClaimsPrincipal(
+                        new System.Security.Claims.ClaimsIdentity(
+                            new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, MiniMart.Shared.Constants.RoleConstants.Admin) },
+                            "TestAuth"))
+                }
+            }
+        };
 
         // 1. fromDate > toDate -> 400
         var bad = await controller.GetRevenueStats(
@@ -314,20 +479,20 @@ public class OrderOrchestrationServiceTests
             new DateTime(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc),
             new DateTime(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc),
             "day");
-        var day14Res = Assert.IsType<ApiResponse<List<RevenueStatDto>>>(Assert.IsType<OkObjectResult>(day14.Result).Value);
+        var day14Res = Assert.IsType<ApiResponse<List<RevenueBreakdownStatDto>>>(Assert.IsType<OkObjectResult>(day14.Result).Value);
         Assert.Single(day14Res.Data!);
         Assert.Equal(90000m, day14Res.Data![0].Revenue);
 
         // 3. groupBy=week & month -> loại Cancelled/Failed
         var weekRes = await controller.GetRevenueStats(groupBy: "week");
-        var weekData = Assert.IsType<ApiResponse<List<RevenueStatDto>>>(Assert.IsType<OkObjectResult>(weekRes.Result).Value).Data!;
+        var weekData = Assert.IsType<ApiResponse<List<RevenueBreakdownStatDto>>>(Assert.IsType<OkObjectResult>(weekRes.Result).Value).Data!;
         Assert.Single(weekData);
         Assert.Equal("2026-W51", weekData[0].Period);
         Assert.Equal(2, weekData[0].OrderCount);
         Assert.Equal(140000m, weekData[0].Revenue);
 
         var monthRes = await controller.GetRevenueStats(groupBy: "month");
-        var monthData = Assert.IsType<ApiResponse<List<RevenueStatDto>>>(Assert.IsType<OkObjectResult>(monthRes.Result).Value).Data!;
+        var monthData = Assert.IsType<ApiResponse<List<RevenueBreakdownStatDto>>>(Assert.IsType<OkObjectResult>(monthRes.Result).Value).Data!;
         Assert.Equal("2026-12", monthData[0].Period);
 
         // 4. Best-selling & Customer stats
