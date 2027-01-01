@@ -10,6 +10,7 @@ using MiniMart.Shared.Responses;
 using MiniMart.Shared.Security;
 using InventoryService.Services;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 
 namespace InventoryService.Controllers;
 
@@ -30,6 +31,15 @@ public class InventoryController : ControllerBase
     public InventoryController(InventoryDbContext context)
         : this(context, new InventoryService.Services.InventoryService(context))
     {
+    }
+
+    [HttpGet("public/availability")]
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<PublicProductAvailabilityResponse>>>> GetPublicAvailability(
+    CancellationToken cancellationToken)
+    {
+    var data = await _inventoryService.GetPublicAvailabilityAsync(cancellationToken);
+    return Ok(ApiResponse<IReadOnlyList<PublicProductAvailabilityResponse>>.Ok(data));
     }
 
     [HttpGet("items")]
@@ -655,3 +665,5 @@ public class InventoryController : ControllerBase
         User.Identity?.Name ??
         "Thủ kho";
 }
+
+

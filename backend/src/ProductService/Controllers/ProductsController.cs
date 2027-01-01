@@ -73,12 +73,15 @@ public class ProductsController : ControllerBase
         }
 
         // Lọc theo trạng thái
+                // Lọc theo trạng thái (khách hàng / guest mặc định chỉ xem sản phẩm Active)
         if (!string.IsNullOrWhiteSpace(status))
         {
             var currentStatus = status.Trim().ToLower();
-
-            query = query.Where(p =>
-                p.Status.ToLower() == currentStatus);
+            query = query.Where(p => p.Status.ToLower() == currentStatus);
+        }
+        else if (!CanViewInternalFields())
+        {
+            query = query.Where(p => p.Status.ToLower() == "active");
         }
 
         var total = await query.CountAsync();
@@ -435,7 +438,7 @@ public class ProductsController : ControllerBase
         product.CategoryId = dto.CategoryId;
         product.SupplierId = dto.SupplierId;
         product.Status = dto.Status;
-        product.ExpiryDate = dto.ExpiryDate ?? product.ExpiryDate;
+        product.ExpiryDate = dto.ExpiryDate;
         product.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();

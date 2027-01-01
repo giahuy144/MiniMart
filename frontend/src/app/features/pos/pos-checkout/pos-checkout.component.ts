@@ -2,7 +2,8 @@ import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, debounceTime, distinctUntilChanged, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
-import { CartService, StoreProduct } from '../../../core/services/cart.service';
+import { CartService } from '../../../core/services/cart.service';
+import { AuthService } from '../../../core/services/auth.service';
 import {
   PosProductSummary,
   PosScanResult,
@@ -19,10 +20,15 @@ import { BadgeComponent } from '../../../shared/components/badge/badge.component
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ToastService } from '../../../core/services/toast.service';
 import { BackCustomer, BackPromotion, BackofficeDataService } from '../../../core/services/backoffice-data.service';
-import { ProductApiDto, ProductApiService } from '../../../core/services/product-api.service';
+import { ProductApiService } from '../../../core/services/product-api.service';
 import { CustomerApiDto, CustomerApiService, mapCustomerTierMeta } from '../../../core/services/customer-api.service';
 import { PromotionApiService } from '../../../core/services/promotion-api.service';
-import { OrderApiDto, OrderApiService, OrderPaymentMethod } from '../../../core/services/order-api.service';
+import {
+  OrderApiDto,
+  OrderApiService,
+  OrderPaymentMethod,
+  QrPaymentInfoDto,
+} from '../../../core/services/order-api.service';
 import { CatalogFacadeService, CatalogItem, InventoryStockStatus } from '../../../core/services/catalog-facade.service';
 import { InventoryApiService, StockBatchApiDto } from '../../../core/services/inventory-api.service';
 
@@ -62,9 +68,12 @@ interface ScannedCard {
 
 interface PosReceipt {
   id: string;
+  orderId?: string;
   createdAt: string;
   customer: string;
   paymentLabel: string;
+  paymentStatus?: string;
+  orderStatus?: string;
   subtotal: number;
   discount: number;
   total: number;
@@ -72,18 +81,13 @@ interface PosReceipt {
   notes?: string;
   cashGiven: number | null;
   change: number;
+  qrInfo?: QrPaymentInfoDto | null;
   items: Array<{ id: string; name: string; quantity: number; price: number }>;
 }
 
 type PaymentMethod = 'cash' | 'transfer' | 'card';
 type PosModal = '' | 'customer' | 'clear' | 'scan' | 'checkout' | 'receipt' | 'recent';
 
-const DEMO_MEMBERS: DemoMember[] = [
-  { phone: '0912345678', name: 'Phan Nguyễn Gia Huy', tier: 'Hạng Vàng (-5%)', discountRate: 0.05 },
-  { phone: '0901000004', name: 'Khách hàng Demo', tier: 'Hạng Bạc (-2%)', discountRate: 0.02 },
-];
-
-/** Khoảng cách tối đa (ms) giữa 2 ký tự để coi là đầu đọc mã vạch USB. */
 const USB_KEY_GAP_MS = 120;
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
@@ -115,6 +119,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('barcodeInput') barcodeInput?: ElementRef<HTMLInputElement>;
   @ViewChild('customerPhoneInput') customerPhoneInput?: ElementRef<HTMLInputElement>;
 
+  private readonly auth = inject(AuthService);
   private readonly scanService = inject(PosScanService);
   private readonly inventoryApi = inject(InventoryApiService);
 
@@ -195,6 +200,11 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   promoCode = '';
   scanInput = '';
 
+  cardLast4 = '';
+  cardBrand = 'Visa';
+  cardAuthCode = '';
+  confirmTxnRef = '';
+
   readonly matchedCustomer = signal<DemoMember | null>(null);
   readonly customerLookupMsg = signal('');
   readonly promoEnabled = signal(false);
@@ -204,6 +214,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly paymentMethod = signal<PaymentMethod>('cash');
   readonly cashGiven = signal<number | null>(null);
   readonly busy = signal(false);
+  readonly confirmingQr = signal(false);
   readonly activeModal = signal<PosModal>('');
   readonly sessionReceipts = signal<PosReceipt[]>([]);
   readonly currentReceipt = signal<PosReceipt | null>(null);
@@ -286,7 +297,9 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
             this.automaticPromoError.set('');
             this.automaticPromoCode.set('');
             this.automaticPromoDiscount.set(0);
-            if (hasManualCode || orderTotal <= 0) return of({ promoCode: '', discountAmount: 0 });
+            if (hasManualCode || orderTotal <= 0 || !this.auth.getToken()) {
+              return of({ promoCode: '', discountAmount: 0 });
+            }
 
             this.automaticPromoLoading.set(true);
             return this.promotionApi.getPromotions(true).pipe(
@@ -295,41 +308,41 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
                   throw new Error(response.message || 'Không thể tải danh sách khuyến mãi.');
                 }
 
-                const eligible = response.data.filter(
-                  (promotion) => promotion.minOrderAmount <= orderTotal,
-                );
+                const eligible = response.data.filter((promotion) => promotion.minOrderAmount <= orderTotal);
                 if (eligible.length === 0) return of({ promoCode: '', discountAmount: 0 });
 
-                return forkJoin(eligible.map((promotion) =>
-                  this.promotionApi.calculate({
-                    promoCode: promotion.code,
-                    orderTotal,
-                  }).pipe(
-                    map((result) => result.success && result.data?.isValid
-                      ? { promoCode: promotion.code, discountAmount: result.data.discountAmount }
-                      : null),
-                    catchError((error) => {
-                      this.automaticPromoError.set(
-                        error?.error?.message || 'Không thể kiểm tra một số khuyến mãi.',
-                      );
-                      return of(null);
-                    }),
+                return forkJoin(
+                  eligible.map((promotion) =>
+                    this.promotionApi
+                      .calculate({ promoCode: promotion.code, orderTotal })
+                      .pipe(
+                        map((result) =>
+                          result.success && result.data?.isValid
+                            ? { promoCode: promotion.code, discountAmount: result.data.discountAmount }
+                            : null,
+                        ),
+                        catchError((error) => {
+                          this.automaticPromoError.set(
+                            error?.error?.message || 'Không thể kiểm tra một số khuyến mãi.',
+                          );
+                          return of(null);
+                        }),
+                      ),
                   ),
-                )).pipe(
-                  map((results) => results
-                    .filter((result): result is { promoCode: string; discountAmount: number } =>
-                      result !== null && result.discountAmount > 0,
-                    )
-                    .sort((a, b) =>
-                      b.discountAmount - a.discountAmount ||
-                      a.promoCode.localeCompare(b.promoCode, 'vi'),
-                    )[0] ?? { promoCode: '', discountAmount: 0 }),
+                ).pipe(
+                  map(
+                    (results) =>
+                      results
+                        .filter((r): r is { promoCode: string; discountAmount: number } => r !== null && r.discountAmount > 0)
+                        .sort((a, b) => b.discountAmount - a.discountAmount || a.promoCode.localeCompare(b.promoCode, 'vi'))[0] ?? {
+                        promoCode: '',
+                        discountAmount: 0,
+                      },
+                  ),
                 );
               }),
               catchError((error) => {
-                this.automaticPromoError.set(
-                  error?.error?.message || error?.message || 'Không thể kiểm tra khuyến mãi tự động.',
-                );
+                this.automaticPromoError.set(error?.error?.message || error?.message || 'Không thể kiểm tra khuyến mãi tự động.');
                 return of({ promoCode: '', discountAmount: 0 });
               }),
             );
@@ -351,12 +364,15 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
         });
       });
 
-      this.loadCatalogFromApi();
-      this.loadMembersFromApi();
+      if (this.auth.getToken()) {
+        this.loadCatalogFromApi();
+        this.loadMembersFromApi();
+      }
     }
   }
 
   private loadMembersFromApi(): void {
+    if (!this.auth.getToken()) return;
     this.customerApi.getCustomers({ page: 1, pageSize: 100, isActive: true }).subscribe({
       next: (res) => {
         const list = (res.data ?? [])
@@ -387,6 +403,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private loadCatalogFromApi(): void {
+    if (!this.auth.getToken()) return;
     this.isLoadingCatalog.set(true);
     this.catalogError.set('');
     this.catalogFacade.load(true, true).subscribe({
@@ -413,40 +430,38 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private loadExpiryOffers(): void {
+    if (!this.auth.getToken()) return;
     forkJoin({
       expiring: this.inventoryApi.getExpiringBatches(30),
       batches: this.inventoryApi.getBatches(),
     }).subscribe({
       next: ({ expiring, batches }) => {
         if (!expiring.success || !expiring.data || !batches.success || !batches.data) {
-          this.toast.show(
-            expiring.message || batches.message || 'Không thể tải ưu đãi cận date từ kho.',
-            'warning',
-          );
+          this.toast.show(expiring.message || batches.message || 'Không thể tải ưu đãi cận date từ kho.', 'warning');
           return;
         }
-
         this.stockBatches.set(batches.data);
         const batchesByProduct = new Map<number, StockBatchApiDto[]>();
         for (const batch of expiring.data) {
           if (batch.remainingQuantity <= 0) continue;
-          const batches = batchesByProduct.get(batch.productId) ?? [];
-          batches.push(batch);
-          batchesByProduct.set(batch.productId, batches);
+          const list = batchesByProduct.get(batch.productId) ?? [];
+          list.push(batch);
+          batchesByProduct.set(batch.productId, list);
         }
-
-        this.catalog.update((products) => products.map((product) => {
-          const batches = batchesByProduct.get(Number(product.id)) ?? [];
-          if (batches.length === 0) return product;
-          const highestDiscount = Math.max(...batches.map((batch) => batch.discountPercent));
-          const discountedBatches = batches.filter((batch) => batch.discountPercent === highestDiscount);
-          return {
-            ...product,
-            discountPercent: highestDiscount,
-            discountQuantity: discountedBatches.reduce((total, batch) => total + batch.remainingQuantity, 0),
-            discountPrice: Math.round(product.price * (100 - highestDiscount) / 100),
-          };
-        }));
+        this.catalog.update((products) =>
+          products.map((product) => {
+            const list = batchesByProduct.get(Number(product.id)) ?? [];
+            if (list.length === 0) return product;
+            const highestDiscount = Math.max(...list.map((b) => b.discountPercent));
+            const discountedBatches = list.filter((b) => b.discountPercent === highestDiscount);
+            return {
+              ...product,
+              discountPercent: highestDiscount,
+              discountQuantity: discountedBatches.reduce((sum, b) => sum + b.remainingQuantity, 0),
+              discountPrice: Math.round((product.price * (100 - highestDiscount)) / 100),
+            };
+          }),
+        );
       },
       error: () => this.toast.show('Không thể tải ưu đãi cận date từ kho.', 'warning'),
     });
@@ -463,30 +478,28 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       ) {
         continue;
       }
-      const batches = batchesByProduct.get(batch.productId) ?? [];
-      batches.push(batch);
-      batchesByProduct.set(batch.productId, batches);
+      const list = batchesByProduct.get(batch.productId) ?? [];
+      list.push(batch);
+      batchesByProduct.set(batch.productId, list);
     }
 
     let totalDiscount = 0;
     for (const item of this.cart.posItems()) {
       let remainingQuantity = item.quantity;
-      const batches = (batchesByProduct.get(Number(item.id)) ?? []).sort((a, b) =>
-        (a.expiryDate ?? '9999-12-31').localeCompare(b.expiryDate ?? '9999-12-31') ||
-        a.receivedAt.localeCompare(b.receivedAt) ||
-        a.id - b.id,
+      const list = (batchesByProduct.get(Number(item.id)) ?? []).sort(
+        (a, b) =>
+          (a.expiryDate ?? '9999-12-31').localeCompare(b.expiryDate ?? '9999-12-31') ||
+          a.receivedAt.localeCompare(b.receivedAt) ||
+          a.id - b.id,
       );
-      for (const batch of batches) {
+      for (const batch of list) {
         const quantity = Math.min(remainingQuantity, batch.remainingQuantity);
         if (quantity <= 0) continue;
-        totalDiscount += Math.round(
-          item.price * quantity * batch.discountPercent / 100,
-        );
+        totalDiscount += Math.round((item.price * quantity * batch.discountPercent) / 100);
         remainingQuantity -= quantity;
         if (remainingQuantity === 0) break;
       }
     }
-
     return totalDiscount;
   }
 
@@ -513,14 +526,13 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit(): void {
     this.searchTerms.pipe(debounceTime(180), takeUntil(this.destroy$)).subscribe((term) => {
-      if (this.isDemoMode) return;
+      if (this.isDemoMode || !this.auth.getToken()) return;
       if (!term) {
         this.apiSuggestions.set([]);
         return;
       }
       this.scanService.searchProducts(term).subscribe({
         next: (items) => {
-          // Bỏ kết quả cũ nếu người dùng đã thay đổi ô nhập
           if (this.normalizeSearch(this.barcodeQuery()) === this.normalizeSearch(term)) {
             this.apiSuggestions.set(items);
           }
@@ -545,7 +557,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
         return 'Chưa nhập kho';
       case 'NEGATIVE_STOCK':
         return 'Tồn kho lỗi';
-      case 'UNKNOWN':
       default:
         return 'Không xác định tồn kho';
     }
@@ -561,7 +572,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
   }
 
-  // Lắng nghe phím tắt POS và bộ đệm đầu đọc mã vạch USB khi focus không nằm trong ô nhập
   @HostListener('window:keydown', ['$event'])
   onWindowKeydown(event: KeyboardEvent): void {
     if (this.activeModal() || document.querySelector('[role="dialog"]')) return;
@@ -647,7 +657,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     this.searchTerms.next(term);
   }
 
-  /** Enter trong ô quét: ưu tiên gợi ý đang hiển thị, nếu không có thì coi là mã vạch. */
   submitBarcode(): void {
     const raw = this.barcodeQuery().trim();
     if (!raw) {
@@ -662,7 +671,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     this.processBarcode(raw);
   }
 
-  /** Tra cứu sản phẩm theo mã vạch (USB / camera / nhập tay) rồi thêm vào giỏ POS. */
   processBarcode(raw: string): void {
     const barcode = normalizeBarcode(raw);
     if (!barcode) {
@@ -699,20 +707,17 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       this.focusBarcode();
       return;
     }
-
     if (result.stockQuantity == null || result.stockQuantity <= 0) {
       this.showNotice('warning', `Không thể thêm "${result.product.name}": chưa có tồn kho khả dụng.`);
       this.focusBarcode();
       return;
     }
-
     const added = this.cart.addScannedToPos(result.cartProduct);
     if (!added.ok) {
       this.showNotice('warning', added.message ?? 'Không thể thêm sản phẩm vào đơn.');
       this.focusBarcode();
       return;
     }
-
     this.lastScanned.set({
       name: result.product.name,
       barcode: result.product.barcode,
@@ -723,10 +728,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     });
     this.barcodeQuery.set('');
     this.apiSuggestions.set([]);
-    this.showNotice(
-      'success',
-      `Đã thêm "${result.product.name}" (SL ${added.item?.quantity ?? 1}, tồn kho ${result.stockQuantity}).`,
-    );
+    this.showNotice('success', `Đã thêm "${result.product.name}" (SL ${added.item?.quantity ?? 1}, tồn kho ${result.stockQuantity}).`);
     this.focusBarcode();
   }
 
@@ -768,7 +770,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     this.processBarcode(barcode);
   }
 
-  /** Mã vạch điện thoại gửi về: giữ modal mở để quét tiếp và xếp hàng các mã đến liền nhau. */
   onPhoneDetected(barcode: string): void {
     this.phoneBarcodeQueue.push(barcode);
     this.processNextPhoneBarcode();
@@ -804,10 +805,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
 
   togglePromo(): void {
     this.promoEnabled.update((v) => !v);
-    this.showNotice(
-      'info',
-      this.promoEnabled() ? 'Đã bật ưu đãi khuyến mãi 5%.' : 'Đã tắt ưu đãi khuyến mãi.',
-    );
+    this.showNotice('info', this.promoEnabled() ? 'Đã bật ưu đãi khuyến mãi 5%.' : 'Đã tắt ưu đãi khuyến mãi.');
   }
 
   applyPromoInput(): void {
@@ -826,8 +824,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     if (!this.isDemoMode) {
-      // POS chỉ gọi /api/promotions/calculate để kiểm tra & tính giảm giá.
-      // KHÔNG gọi /record-usage riêng vì POST /api/orders (Bước 4) tự ghi nhận lượt dùng mã.
       const subtotal = this.cart.posSubtotal();
       const customerId = this.matchedCustomer()?.id;
       this.promotionApi
@@ -873,7 +869,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     this.appliedPromotion.set(found);
     this.promoEnabled.set(true);
-    this.showNotice('success', `Đã áp dụng mã ${found.code} (${found.type === 'percent' ? found.value + '%' : this.money(found.value)}).`);
+    this.showNotice('success', `Đã áp dụng mã ${found.code}.`);
   }
 
   lookupCustomer(): void {
@@ -957,10 +953,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     this.barcodeQuery.set('');
     this.apiSuggestions.set([]);
-    this.showNotice(
-      'info',
-      `Đã thêm "${product.name}" vào đơn${product.stockQuantity != null ? ` (tồn kho ${product.stockQuantity})` : ''}.`,
-    );
+    this.showNotice('info', `Đã thêm "${product.name}" vào đơn.`);
     this.focusBarcode();
   }
 
@@ -1014,6 +1007,8 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     this.lastScanned.set(null);
     this.appliedPromotion.set(null);
     this.cashGiven.set(null);
+    this.cardLast4 = '';
+    this.cardAuthCode = '';
     this.closeModal();
     this.showNotice('info', 'Đã xóa toàn bộ đơn hàng hiện tại.');
   }
@@ -1026,6 +1021,11 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (this.paymentMethod() === 'cash' && this.cashGiven() !== null && (this.cashGiven() ?? 0) < this.grandTotal()) {
       this.showNotice('warning', 'Số tiền khách đưa chưa đủ tổng thanh toán.');
+      return;
+    }
+    const trimmedLast4 = this.cardLast4.trim();
+    if (this.paymentMethod() === 'card' && trimmedLast4 && !/^\d{4}$/.test(trimmedLast4)) {
+      this.showNotice('warning', '4 số cuối thẻ phải gồm đúng 4 chữ số.');
       return;
     }
     this.activeModal.set('checkout');
@@ -1052,9 +1052,9 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
         method === 'transfer' ? 'Banking' : method === 'card' ? 'Card' : 'Cash';
       const activeCust = this.matchedCustomer();
       const promoCodeToSend = this.appliedPromoCode().trim() || undefined;
+      const trimmedLast4 = this.cardLast4.trim() || undefined;
+      const trimmedAuth = this.cardAuthCode.trim() || undefined;
 
-      // POST /api/orders đã TỰ trừ kho, tính & ghi nhận mã khuyến mãi, đổi/cộng điểm.
-      // KHÔNG gọi thêm record-usage, points/add hoặc adjust tồn kho để tránh tính hai lần.
       this.orderApi
         .createOrder({
           customerId: activeCust?.id ?? null,
@@ -1062,6 +1062,15 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
           customerPhone: activeCust?.phone || null,
           promotionCode: promoCodeToSend,
           paymentMethod: apiMethod,
+          transactionReference: method === 'card' ? trimmedAuth : undefined,
+          cardInfo:
+            method === 'card'
+              ? {
+                  cardLast4: trimmedLast4,
+                  cardBrand: this.cardBrand.trim() || undefined,
+                  authCode: trimmedAuth,
+                }
+              : undefined,
           notes: '',
           items,
         })
@@ -1074,21 +1083,33 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
               return;
             }
             const receipt = this.mapOrderDtoToReceipt(dto, method);
-            this.sessionReceipts.update((list) => [receipt, ...list]);
-            this.currentReceipt.set(receipt);
-            this.cart.clearPos();
-            this.matchedCustomer.set(null);
-            this.customerPhone = '';
-            this.promoCode = '';
-            this.promoEnabled.set(false);
-            this.appliedPromotion.set(null);
-            this.apiPromoDiscount.set(null);
-            this.appliedPromoCode.set('');
-            this.cashGiven.set(null);
+            this.resetCheckoutForm();
             this.busy.set(false);
-            this.activeModal.set('receipt');
             this.catalogFacade.invalidate();
             this.loadCatalogFromApi();
+
+            if (method === 'transfer') {
+              this.orderApi.getOrderQr(dto.id).subscribe({
+                next: (qrRes) => {
+                  const updated = { ...receipt, qrInfo: qrRes.data ?? null };
+                  this.currentReceipt.set(updated);
+                  this.sessionReceipts.update((list) => [updated, ...list]);
+                  this.activeModal.set('receipt');
+                  this.showNotice('info', `Đã tạo QR chuyển khoản cho đơn ${dto.orderNumber}.`);
+                },
+                error: () => {
+                  this.currentReceipt.set(receipt);
+                  this.sessionReceipts.update((list) => [receipt, ...list]);
+                  this.activeModal.set('receipt');
+                  this.showNotice('warning', `Đã tạo đơn ${dto.orderNumber}, nhưng chưa tải được ảnh QR.`);
+                },
+              });
+              return;
+            }
+
+            this.sessionReceipts.update((list) => [receipt, ...list]);
+            this.currentReceipt.set(receipt);
+            this.activeModal.set('receipt');
             this.showNotice('success', `Đã thanh toán đơn ${dto.orderNumber} (${this.money(dto.totalAmount)}).`);
           },
           error: (err) => {
@@ -1108,6 +1129,8 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
       createdAt: new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
       customer: this.matchedCustomer()?.name ?? 'Khách lẻ',
       paymentLabel: this.paymentLabel(method),
+      paymentStatus: 'Paid',
+      orderStatus: 'Confirmed',
       subtotal: this.cart.posSubtotal(),
       discount: this.discountAmount(),
       total: this.grandTotal(),
@@ -1123,40 +1146,83 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
 
     setTimeout(() => {
       this.store.addOrder({ ...receipt, status: 'Hoàn thành' });
-      const activeCust = this.matchedCustomer();
-      if (this.isDemoMode && activeCust) {
-        const record = this.store.findCustomerByPhone(activeCust.phone);
-        if (record) {
-          this.store.updateCustomer(record.id, {
-            points: record.points + Math.floor(receipt.total / 10000),
-            totalSpent: record.totalSpent + receipt.total,
-          });
-        }
-      }
       this.sessionReceipts.update((list) => [receipt, ...list]);
       this.currentReceipt.set(receipt);
-      this.cart.clearPos();
-      this.matchedCustomer.set(null);
-      this.customerPhone = '';
-      this.promoCode = '';
-      this.promoEnabled.set(false);
-      this.appliedPromotion.set(null);
-      this.apiPromoDiscount.set(null);
-      this.appliedPromoCode.set('');
-      this.cashGiven.set(null);
+      this.resetCheckoutForm();
       this.busy.set(false);
       this.activeModal.set('receipt');
       this.showNotice('success', `Đã thanh toán ${this.money(receipt.total)} (${receipt.paymentLabel}).`);
     }, 250);
   }
 
+  refreshQrForReceipt(receipt: PosReceipt): void {
+    if (this.isDemoMode || !receipt.orderId) return;
+    this.orderApi.getOrderQr(receipt.orderId).subscribe({
+      next: (res) => {
+        if (!res.data) return;
+        const updated: PosReceipt = { ...receipt, qrInfo: res.data, paymentStatus: res.data.paymentStatus };
+        this.currentReceipt.set(updated);
+        this.sessionReceipts.update((list) => list.map((x) => (x.orderId === receipt.orderId ? updated : x)));
+      },
+      error: () => this.toast.show('Không thể làm mới mã QR.', 'warning'),
+    });
+  }
+
+  confirmQrPayment(receipt: PosReceipt): void {
+    if (this.isDemoMode || !receipt.orderId || this.confirmingQr()) return;
+    this.confirmingQr.set(true);
+    this.orderApi
+      .confirmPayment(receipt.orderId, {
+        transactionReference: this.confirmTxnRef.trim() || undefined,
+      })
+      .subscribe({
+        next: (res) => {
+          this.confirmingQr.set(false);
+          const dto = res.data;
+          if (!dto) return;
+          const updated: PosReceipt = {
+            ...receipt,
+            paymentStatus: dto.paymentStatus,
+            orderStatus: dto.status,
+            notes: dto.notes || receipt.notes,
+            qrInfo: receipt.qrInfo ? { ...receipt.qrInfo, paymentStatus: dto.paymentStatus } : null,
+          };
+          this.confirmTxnRef = '';
+          this.currentReceipt.set(updated);
+          this.sessionReceipts.update((list) => list.map((x) => (x.orderId === receipt.orderId ? updated : x)));
+          this.toast.show(`Đã xác nhận thanh toán QR cho đơn ${dto.orderNumber}.`, 'success');
+        },
+        error: (err) => {
+          this.confirmingQr.set(false);
+          this.toast.show(err?.error?.message || 'Không thể xác nhận thanh toán QR.', 'danger');
+        },
+      });
+  }
+
+  private resetCheckoutForm(): void {
+    this.cart.clearPos();
+    this.matchedCustomer.set(null);
+    this.customerPhone = '';
+    this.promoCode = '';
+    this.promoEnabled.set(false);
+    this.appliedPromotion.set(null);
+    this.apiPromoDiscount.set(null);
+    this.appliedPromoCode.set('');
+    this.cashGiven.set(null);
+    this.cardLast4 = '';
+    this.cardAuthCode = '';
+  }
+
   private mapOrderDtoToReceipt(dto: OrderApiDto, method: PaymentMethod): PosReceipt {
     const given = method === 'cash' ? (this.cashGiven() ?? dto.totalAmount) : null;
     return {
       id: dto.orderNumber || dto.id,
+      orderId: dto.id,
       createdAt: new Date(dto.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
       customer: dto.customerName || 'Khách lẻ',
       paymentLabel: this.paymentLabel(method),
+      paymentStatus: dto.paymentStatus,
+      orderStatus: dto.status,
       subtotal: dto.subTotal,
       discount: dto.discountAmount,
       total: dto.totalAmount,
@@ -1176,6 +1242,9 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   openReceipt(receipt: PosReceipt): void {
     this.currentReceipt.set(receipt);
     this.activeModal.set('receipt');
+    if (!this.isDemoMode && receipt.orderId && receipt.paymentLabel === 'Chuyển khoản' && !receipt.qrInfo) {
+      this.refreshQrForReceipt(receipt);
+    }
   }
 
   printReceipt(): void {
@@ -1183,11 +1252,7 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private normalizeText(value: string): string {
-    return value
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
+    return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
 
   private showNotice(type: 'success' | 'info' | 'warning' | 'error', text: string): void {
@@ -1210,10 +1275,6 @@ export class PosCheckoutComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private normalizeSearch(value: string): string {
-    return value
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
+    return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
 }

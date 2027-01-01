@@ -2,12 +2,14 @@
   <div class="dash-header">
     <div>
       <div class="dash-title-row">
-        <h1 class="dash-title">Tổng quan</h1>
+        <h1 class="dash-title">{{ isAdmin ? 'Tổng quan' : 'Doanh thu của tôi' }}</h1>
         @if (isDemoMode) {
           <app-badge variant="warning">Dữ liệu demo</app-badge>
         }
       </div>
-      <p class="dash-subtitle">Quản lý dễ dàng, vận hành hiệu quả cùng MiniMart.</p>
+      <p class="dash-subtitle">
+        {{ isAdmin ? 'Quản lý dễ dàng, vận hành hiệu quả cùng MiniMart.' : 'Thống kê doanh thu theo ngày/tháng và phương thức thanh toán của ca bạn.' }}
+      </p>
     </div>
 
     <div class="dash-actions">
@@ -37,8 +39,8 @@
   } @else if (errorMsg()) {
     <app-empty-state icon="alert" title="Không tải được báo cáo" [description]="errorMsg()" />
   } @else {
-    <!-- Hàng 1: 4 thẻ KPI theo đúng thứ tự & kích thước bản React -->
-    <div class="kpi-grid">
+    <!-- Hàng 1: KPI -->
+    <div class="kpi-grid" [class.cashier-kpi-grid]="!isAdmin && !isDemoMode">
       @for (kpi of kpis(); track kpi.label; let i = $index) {
         <article class="bo-panel kpi-card">
           <div class="kpi-top">
@@ -50,7 +52,8 @@
         </article>
       }
     </div>
-    @if (!isDemoMode) {
+
+    @if (!isDemoMode && isAdmin) {
       @if (revenueSummaryError()) {
         <div class="revenue-report-error" role="alert">
           <span>{{ revenueSummaryError() }}</span>
@@ -77,102 +80,82 @@
       </div>
     }
 
-    <!-- Hàng 2: ĐÚNG bố cục bản React (1.6fr / 1fr) — Doanh thu trái + Cần bổ sung hàng phải -->
-    <div class="chart-grid">
-      <section class="bo-panel box">
-        <div class="box-header">
+    <!-- Doanh thu theo kỳ & phương thức -->
+    @if (!isDemoMode) {
+      <section class="bo-panel box recent-box">
+        <div class="box-header recent-filter-header">
           <div>
-            <h2 class="box-title">Doanh thu theo thời gian</h2>
-            <p class="box-sub">Tự cập nhật theo kỳ đã chọn · Đơn vị: VNĐ</p>
+            <h2 class="box-title">Doanh thu theo kỳ &amp; phương thức</h2>
+            <p class="box-sub">
+              {{ isAdmin ? 'Tổng hợp theo ngày hoặc tháng; Admin có thể lọc theo thu ngân' : 'Tổng hợp đơn đã thanh toán của bạn theo ngày hoặc tháng' }}
+            </p>
           </div>
-        </div>
-        @if (revenueSeries().length > 0) {
-          <div class="svg-chart-wrap">
-            <svg viewBox="0 0 560 220" class="revenue-svg" role="img" aria-label="Biểu đồ doanh thu theo thời gian">
-              <line x1="36" y1="24" x2="544" y2="24" class="grid-line" />
-              <line x1="36" y1="74" x2="544" y2="74" class="grid-line" />
-              <line x1="36" y1="124" x2="544" y2="124" class="grid-line" />
-              <line x1="36" y1="176" x2="544" y2="176" class="axis-line" />
-
-              @for (pt of revenueSeries(); track pt.label; let i = $index) {
-                @let count = revenueSeries().length;
-                @let slot = 488 / count;
-                @let barW = slot * 0.54;
-                @let barH = (pt.value / maxRevenue()) * 142;
-                @let x = 46 + i * slot + (slot - barW) / 2;
-                @let y = 176 - barH;
-                <g class="bar-group">
-                  <rect [attr.x]="x" [attr.y]="y" [attr.width]="barW" [attr.height]="barH" rx="6" class="svg-bar">
-                    <title>{{ pt.label }}: {{ pt.value | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</title>
-                  </rect>
-                  <text [attr.x]="x + barW / 2" [attr.y]="y - 7" text-anchor="middle" class="bar-val-label">
-                    {{ (pt.value / 1000000) | number:'1.1-1':'vi-VN' }}tr
-                  </text>
-                  <text [attr.x]="x + barW / 2" y="198" text-anchor="middle" class="axis-label">{{ pt.label }}</text>
-                </g>
-              }
-            </svg>
-          </div>
-        } @else {
-          <app-empty-state icon="chart" title="Chưa có dữ liệu doanh thu" description="Chọn kỳ khác để xem thống kê." />
-        }
-      </section>
-
-      <section class="bo-panel box">
-        <div class="box-header">
-          <h2 class="box-title">Cần bổ sung hàng</h2>
-          <a routerLink="/inventory" class="box-link">
-            Xem kho
-            <app-icon name="arrow" [size]="14" />
-          </a>
-        </div>
-        @if (displayLowStockAlerts().length > 0) {
-          <div class="alert-list">
-            @for (al of displayLowStockAlerts(); track al.sku) {
-              <div class="alert-row">
-                <div class="alert-thumb">
-                  <app-pack-illustration [name]="al.name" />
-                </div>
-                <div class="alert-meta">
-                  <p class="alert-name">{{ al.name }}</p>
-                  <p class="alert-sku">{{ al.sku }} · {{ al.qty }}</p>
-                </div>
-                <app-badge [variant]="al.danger ? 'danger' : 'warning'">{{ al.status }}</app-badge>
-              </div>
+          <div class="recent-filter-controls">
+            <select
+              class="bo-field"
+              [ngModel]="statsGroupBy()"
+              (ngModelChange)="statsGroupBy.set($event); loadRevenueBreakdown()"
+              aria-label="Nhóm thống kê doanh thu"
+            >
+              <option value="day">Theo ngày</option>
+              <option value="month">Theo tháng</option>
+            </select>
+            @if (isAdmin) {
+              <input
+                type="text"
+                class="bo-field"
+                placeholder="Lọc thu ngân (Admin)"
+                [ngModel]="statsCashier()"
+                (ngModelChange)="statsCashier.set($event)"
+                (keydown.enter)="loadRevenueBreakdown()"
+                aria-label="Lọc theo thu ngân"
+              />
             }
-          </div>
-        } @else {
-          <app-empty-state icon="check" title="Tồn kho ổn định" description="Không có sản phẩm nào sắp hết." />
-        }
-      </section>
-    </div>
-
-    <!-- Hàng 3: Phần phân tích mở rộng của Angular (Top bán chạy + Cơ cấu thanh toán Donut) -->
-    <div class="ops-grid">
-      <section class="bo-panel box">
-        <div class="box-header">
-          <div>
-            <h2 class="box-title">Top mặt hàng bán chạy</h2>
-            <p class="box-sub">Đồng bộ dữ liệu với quầy POS</p>
+            <button type="button" class="bo-btn-secondary" (click)="loadRevenueBreakdown()">Áp dụng</button>
           </div>
         </div>
-        @if (topProducts().length > 0) {
-          @for (item of topProducts(); track item.name; let i = $index) {
-            <div class="bar-item">
-              <div class="bar-header">
-                <span class="item-name">{{ i + 1 }}. {{ item.name }}</span>
-                <span class="item-stat">{{ item.qty }} {{ item.unit }} · {{ item.revenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
-              </div>
-              <div class="bar-track">
-                <div class="bar-fill" [style.width.%]="item.pct"></div>
-              </div>
-            </div>
-          }
+
+        @if (revenueBreakdownLoading()) {
+          <app-loading label="Đang tải thống kê theo phương thức..." />
+        } @else if (revenueBreakdownError()) {
+          <app-empty-state icon="alert" title="Không tải được thống kê" [description]="revenueBreakdownError()">
+            <button type="button" class="bo-btn-secondary" (click)="loadRevenueBreakdown()">Thử lại</button>
+          </app-empty-state>
+        } @else if (revenueBreakdown().length > 0) {
+          <div class="bo-table-wrap recent-table-wrap">
+            <table class="bo-table">
+              <thead>
+                <tr>
+                  <th>Kỳ</th>
+                  <th class="num">Số đơn</th>
+                  <th class="num">Tiền mặt</th>
+                  <th class="num">Chuyển khoản</th>
+                  <th class="num">Thẻ</th>
+                  <th class="num">Tổng doanh thu</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of revenueBreakdown(); track row.period) {
+                  <tr>
+                    <td class="code-cell">{{ row.period }}</td>
+                    <td class="num">{{ row.orderCount }}</td>
+                    <td class="num">{{ row.cashRevenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
+                    <td class="num">{{ row.bankingRevenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
+                    <td class="num">{{ row.cardRevenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
+                    <td class="num total-cell">{{ row.revenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         } @else {
-          <app-empty-state icon="box" title="Chưa có sản phẩm bán chạy" />
+          <app-empty-state icon="chart" title="Chưa có dữ liệu thống kê" description="Tạo đơn thanh toán hoặc đổi bộ lọc để xem." />
         }
       </section>
+    }
 
+    <!-- Cơ cấu thanh toán Donut (+ Top bán chạy cho Admin) -->
+    <div class="ops-grid">
       <section class="bo-panel box">
         <div class="box-header">
           <div>
@@ -180,40 +163,173 @@
             <p class="box-sub">Tỷ trọng theo phương thức</p>
           </div>
         </div>
+        @let split = paymentSplit();
+        @let cashLen = (split.cashPct / 100) * donutCircumference;
+        @let transferLen = (split.transferPct / 100) * donutCircumference;
+        @let cardLen = (split.cardPct / 100) * donutCircumference;
         <div class="donut-layout">
           <svg viewBox="0 0 120 120" class="donut-svg" role="img" aria-label="Biểu đồ phương thức thanh toán">
-            <circle cx="60" cy="60" r="42" class="donut-track" />
+            <circle cx="60" cy="60" r="42" fill="none" class="donut-track" />
             <circle
               cx="60"
               cy="60"
               r="42"
+              fill="none"
               class="donut-cash"
-              [attr.stroke-dasharray]="cashDash() + ' ' + donutCircumference"
+              [attr.stroke-dasharray]="cashLen + ' ' + donutCircumference"
+              [attr.stroke-dashoffset]="0"
             />
-            <text x="60" y="57" text-anchor="middle" class="donut-center-val">{{ paymentSplit().cashPct }}%</text>
+            <circle
+              cx="60"
+              cy="60"
+              r="42"
+              fill="none"
+              class="donut-transfer"
+              [attr.stroke-dasharray]="transferLen + ' ' + donutCircumference"
+              [attr.stroke-dashoffset]="-cashLen"
+            />
+            <circle
+              cx="60"
+              cy="60"
+              r="42"
+              fill="none"
+              class="donut-card"
+              [attr.stroke-dasharray]="cardLen + ' ' + donutCircumference"
+              [attr.stroke-dashoffset]="-(cashLen + transferLen)"
+            />
+            <text x="60" y="57" text-anchor="middle" class="donut-center-val">{{ split.cashPct }}%</text>
             <text x="60" y="72" text-anchor="middle" class="donut-center-sub">Tiền mặt</text>
           </svg>
           <div class="donut-legend">
             <div class="legend-row">
               <span class="dot cash"></span>
               <span class="leg-name">Tiền mặt</span>
-              <strong>{{ paymentSplit().cashPct }}%</strong>
+              <strong>{{ split.cashPct }}%</strong>
             </div>
             <div class="legend-row">
               <span class="dot transfer"></span>
               <span class="leg-name">Chuyển khoản</span>
-              <strong>{{ paymentSplit().transferPct }}%</strong>
+              <strong>{{ split.transferPct }}%</strong>
+            </div>
+            <div class="legend-row">
+              <span class="dot card"></span>
+              <span class="leg-name">Thẻ</span>
+              <strong>{{ split.cardPct }}%</strong>
             </div>
           </div>
         </div>
       </section>
+
+      @if (isAdmin) {
+        <section class="bo-panel box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">Top mặt hàng bán chạy</h2>
+              <p class="box-sub">Đồng bộ dữ liệu với quầy POS</p>
+            </div>
+          </div>
+          @if (topProducts().length > 0) {
+            @for (item of topProducts(); track item.name; let i = $index) {
+              <div class="bar-item">
+                <div class="bar-header">
+                  <span class="item-name">{{ i + 1 }}. {{ item.name }}</span>
+                  <span class="item-stat">{{ item.qty }} {{ item.unit }} · {{ item.revenue | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill" [style.width.%]="item.pct"></div>
+                </div>
+              </div>
+            }
+          } @else {
+            <app-empty-state icon="box" title="Chưa có sản phẩm bán chạy" />
+          }
+        </section>
+      }
     </div>
 
-    <!-- Hàng 4: Bảng đơn hàng gần đây -->
+    <!-- Biểu đồ doanh thu theo thời gian + Cần bổ sung hàng (chỉ Admin) -->
+    @if (isAdmin) {
+      <div class="chart-grid">
+        <section class="bo-panel box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">Doanh thu theo thời gian</h2>
+              <p class="box-sub">Tự cập nhật theo kỳ đã chọn · Đơn vị: VNĐ</p>
+            </div>
+          </div>
+          @if (revenueSeries().length > 0) {
+            <div class="svg-chart-wrap">
+              <svg viewBox="0 0 560 220" class="revenue-svg" role="img" aria-label="Biểu đồ doanh thu theo thời gian">
+                <line x1="36" y1="24" x2="544" y2="24" class="grid-line" />
+                <line x1="36" y1="74" x2="544" y2="74" class="grid-line" />
+                <line x1="36" y1="124" x2="544" y2="124" class="grid-line" />
+                <line x1="36" y1="176" x2="544" y2="176" class="axis-line" />
+
+                @for (pt of revenueSeries(); track pt.label; let i = $index) {
+                  @let count = revenueSeries().length;
+                  @let slot = 488 / count;
+                  @let barW = slot * 0.54;
+                  @let barH = (pt.value / maxRevenue()) * 142;
+                  @let x = 46 + i * slot + (slot - barW) / 2;
+                  @let y = 176 - barH;
+                  <g class="bar-group">
+                    <rect [attr.x]="x" [attr.y]="y" [attr.width]="barW" [attr.height]="barH" rx="6" class="svg-bar">
+                      <title>{{ pt.label }}: {{ pt.value | currency:'VND':'symbol':'1.0-0':'vi-VN' }}</title>
+                    </rect>
+                    <text [attr.x]="x + barW / 2" [attr.y]="y - 7" text-anchor="middle" class="bar-val-label">
+                      @if (pt.value >= 1000000) {
+                        {{ (pt.value / 1000000) | number:'1.1-1':'vi-VN' }}tr
+                      } @else if (pt.value >= 1000) {
+                        {{ (pt.value / 1000) | number:'1.0-0':'vi-VN' }}k
+                      } @else {
+                        {{ pt.value }}đ
+                      }
+                    </text>
+                    <text [attr.x]="x + barW / 2" y="198" text-anchor="middle" class="axis-label">{{ pt.label }}</text>
+                  </g>
+                }
+              </svg>
+            </div>
+          } @else {
+            <app-empty-state icon="chart" title="Chưa có dữ liệu doanh thu" description="Chọn kỳ khác để xem thống kê." />
+          }
+        </section>
+
+        <section class="bo-panel box">
+          <div class="box-header">
+            <h2 class="box-title">Cần bổ sung hàng</h2>
+            <a routerLink="/inventory" class="box-link">
+              Xem kho
+              <app-icon name="arrow" [size]="14" />
+            </a>
+          </div>
+          @if (displayLowStockAlerts().length > 0) {
+            <div class="alert-list">
+              @for (al of displayLowStockAlerts(); track al.sku) {
+                <div class="alert-row">
+                  <div class="alert-thumb">
+                    <app-pack-illustration [name]="al.name" />
+                  </div>
+                  <div class="alert-meta">
+                    <p class="alert-name">{{ al.name }}</p>
+                    <p class="alert-sku">{{ al.sku }} · {{ al.qty }}</p>
+                  </div>
+                  <app-badge [variant]="al.danger ? 'danger' : 'warning'">{{ al.status }}</app-badge>
+                </div>
+              }
+            </div>
+          } @else {
+            <app-empty-state icon="check" title="Tồn kho ổn định" description="Không có sản phẩm nào sắp hết." />
+          }
+        </section>
+      </div>
+    }
+
+    <!-- Bảng đơn hàng gần đây -->
     <section class="bo-panel box recent-box">
       <div class="box-header">
         <div>
-          <h2 class="box-title">Đơn hàng gần đây</h2>
+          <h2 class="box-title">{{ isAdmin ? 'Đơn hàng gần đây' : 'Đơn hàng của tôi gần đây' }}</h2>
           <p class="box-sub">Giao dịch phát sinh mới nhất</p>
         </div>
       </div>

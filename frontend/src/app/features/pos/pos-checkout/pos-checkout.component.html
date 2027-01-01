@@ -436,9 +436,42 @@
             <strong>{{ money(changeAmount()) }}</strong>
           </div>
         } @else if (paymentMethod() === 'transfer') {
-          <p class="method-note">Chế độ demo · Chưa kết nối ngân hàng.</p>
+          <p class="method-note">
+            @if (isDemoMode) {
+              Chế độ demo · Chưa kết nối ngân hàng.
+            } @else {
+              Tạo đơn xong sẽ hiển thị mã QR VietQR theo đúng số tiền và nút xác nhận.
+            }
+          </p>
         } @else {
-          <p class="method-note">Chế độ demo · Xác nhận quẹt thẻ tại quầy.</p>
+          @if (isDemoMode) {
+            <p class="method-note">Chế độ demo · Xác nhận quẹt thẻ tại quầy.</p>
+          } @else {
+            <div class="card-fields" style="display:grid;gap:8px;margin:8px 0">
+              <input
+                type="text"
+                class="bo-field"
+                [(ngModel)]="cardBrand"
+                placeholder="Loại thẻ (Visa, Mastercard, Napas)"
+                aria-label="Loại thẻ"
+              />
+              <input
+                type="text"
+                maxlength="4"
+                class="bo-field"
+                [(ngModel)]="cardLast4"
+                placeholder="4 số cuối thẻ (vd: 1234)"
+                aria-label="4 số cuối thẻ"
+              />
+              <input
+                type="text"
+                class="bo-field"
+                [(ngModel)]="cardAuthCode"
+                placeholder="Mã chuẩn ủy quyền / mã giao dịch POS"
+                aria-label="Mã chuẩn ủy quyền POS"
+              />
+            </div>
+          }
         }
 
         <button
@@ -527,9 +560,11 @@
 
 <!-- Modal xác nhận thanh toán -->
 <app-modal [open]="activeModal() === 'checkout'" title="Xác nhận thanh toán" (closed)="closeModal()">
-  <div class="modal-warn">
-    Đây là giao dịch mô phỏng phía client. Không thu tiền thật và chưa đồng bộ lên OrderService.
-  </div>
+  @if (isDemoMode) {
+    <div class="modal-warn">
+      Đây là giao dịch mô phỏng phía client. Không thu tiền thật và chưa đồng bộ lên OrderService.
+    </div>
+  }
   <div class="confirm-total">
     <span>Tổng thanh toán</span>
     <strong>{{ money(grandTotal()) }}</strong>
@@ -540,14 +575,14 @@
   </button>
 </app-modal>
 
-<!-- Modal hóa đơn có thể in -->
+<!-- Modal hóa đơn có thể in + QR chuyển khoản -->
 <app-modal [open]="activeModal() === 'receipt'" title="Hóa đơn bán hàng" (closed)="closeModal()">
   @if (currentReceipt(); as r) {
     <div id="receipt-content" class="receipt">
       <div class="receipt-head">
         <app-icon class="receipt-logo" name="store" [size]="36" />
         <h3>MiniMart Quy Nhơn</h3>
-        <p>HÓA ĐƠN DEMO · #{{ r.id }} · {{ r.createdAt }}</p>
+        <p>{{ isDemoMode ? 'HÓA ĐƠN DEMO' : 'HÓA ĐƠN' }} · #{{ r.id }} · {{ r.createdAt }}</p>
       </div>
       <p class="receipt-meta">Khách hàng: {{ r.customer }}</p>
       @if (r.promotionCode) {
@@ -584,9 +619,51 @@
           <span>{{ money(r.change) }}</span>
         </div>
       }
-      <p class="receipt-meta">{{ r.paymentLabel }} · Hoàn thành</p>
+      <p class="receipt-meta">
+        {{ r.paymentLabel }} ·
+        @if ((r.paymentStatus || r.qrInfo?.paymentStatus) === 'Paid') {
+          Đã thanh toán
+        } @else if (r.orderStatus === 'Cancelled') {
+          Đã hủy
+        } @else {
+          Chờ xác nhận thanh toán
+        }
+      </p>
+
+      @if (r.qrInfo; as qr) {
+        <div class="qr-box" style="margin:12px 0;padding:12px;border:1px solid #e2e8f0;border-radius:8px;text-align:center">
+          <img
+            [src]="qr.qrQuickLinkUrl"
+            [alt]="'QR ' + qr.orderNumber"
+            style="max-width:220px;width:100%;height:auto"
+          />
+          <p class="receipt-meta"><strong>{{ qr.bankCode }}</strong> · {{ qr.accountNumber }} · {{ qr.accountName }}</p>
+          <p class="receipt-meta">Số tiền: <strong>{{ money(qr.amount) }}</strong> · ND: <code>{{ qr.addInfo }}</code></p>
+          <p class="receipt-meta">Trạng thái TT: <strong>{{ r.paymentStatus || qr.paymentStatus }}</strong></p>
+        </div>
+      }
+
       <p class="receipt-thanks">Cảm ơn bạn đã mua sắm cùng MiniMart!</p>
     </div>
+
+    @if (!isDemoMode && r.qrInfo && (r.paymentStatus || r.qrInfo.paymentStatus) !== 'Paid' && r.orderId) {
+      <div style="display:grid;gap:8px;margin-bottom:10px" class="print-hide">
+        <input
+          type="text"
+          class="bo-field"
+          [(ngModel)]="confirmTxnRef"
+          placeholder="Mã giao dịch ngân hàng (tùy chọn)"
+          aria-label="Mã giao dịch ngân hàng"
+        />
+        <div style="display:flex;gap:8px">
+          <button type="button" class="bo-btn-secondary" (click)="refreshQrForReceipt(r)">Làm mới QR</button>
+          <button type="button" class="bo-btn-primary" [disabled]="confirmingQr()" (click)="confirmQrPayment(r)">
+            {{ confirmingQr() ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền' }}
+          </button>
+        </div>
+      </div>
+    }
+
     <button type="button" class="bo-btn-primary modal-full-btn print-hide" (click)="printReceipt()">
       <app-icon name="print" [size]="18" />
       In hóa đơn

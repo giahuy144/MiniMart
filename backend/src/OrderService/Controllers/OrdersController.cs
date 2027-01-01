@@ -18,6 +18,7 @@ namespace OrderService.Controllers;
 public class OrdersController : ControllerBase
 {
     private const string HttpClientName = "MiniMartServices";
+    private static readonly TimeSpan VietnamUtcOffset = TimeSpan.FromHours(7);
 
     private readonly OrderDbContext _context;
     private readonly IOrderOrchestrationService _orchestrationService;
@@ -56,7 +57,6 @@ public class OrdersController : ControllerBase
             return BadRequest(ApiResponse<object>.Fail(dateError!));
         }
 
-        // Nếu người dùng là Customer, chỉ cho phép xem đơn hàng của chính mình
         if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
         {
             var resolvedCustomerId = await ResolveCurrentCustomerIdAsync(cancellationToken);
@@ -73,15 +73,8 @@ public class OrdersController : ControllerBase
             .Include(o => o.Payments)
             .AsQueryable();
 
-        if (fromUtc.HasValue)
-        {
-            query = query.Where(o => o.CreatedAt >= fromUtc.Value);
-        }
-
-        if (toExclusiveUtc.HasValue)
-        {
-            query = query.Where(o => o.CreatedAt < toExclusiveUtc.Value);
-        }
+        if (fromUtc.HasValue) query = query.Where(o => o.CreatedAt >= fromUtc.Value);
+        if (toExclusiveUtc.HasValue) query = query.Where(o => o.CreatedAt < toExclusiveUtc.Value);
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -140,8 +133,12 @@ public class OrdersController : ControllerBase
                     PaymentMethod = p.PaymentMethod,
                     Amount = p.Amount,
                     TransactionReference = p.TransactionReference,
+                    CardLast4 = p.CardLast4,
+                    CardBrand = p.CardBrand,
+                    ProviderCode = p.ProviderCode,
                     Status = p.Status,
-                    PaymentTime = p.PaymentTime
+                    PaymentTime = p.PaymentTime,
+                    ConfirmedAt = p.ConfirmedAt
                 }).ToList()
             })
             .ToListAsync(cancellationToken);
@@ -164,7 +161,6 @@ public class OrdersController : ControllerBase
             return NotFound(ApiResponse<OrderDto>.Fail("Không tìm thấy đơn hàng."));
         }
 
-        // Nếu người dùng là Customer, kiểm tra quyền sở hữu đơn hàng
         if (User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Customer))
         {
             var resolvedCustomerId = await ResolveCurrentCustomerIdAsync(cancellationToken);
@@ -206,12 +202,44 @@ public class OrdersController : ControllerBase
                 PaymentMethod = p.PaymentMethod,
                 Amount = p.Amount,
                 TransactionReference = p.TransactionReference,
+                CardLast4 = p.CardLast4,
+                CardBrand = p.CardBrand,
+                ProviderCode = p.ProviderCode,
                 Status = p.Status,
-                PaymentTime = p.PaymentTime
+                PaymentTime = p.PaymentTime,
+                ConfirmedAt = p.ConfirmedAt
             }).ToList()
         };
 
         return Ok(ApiResponse<OrderDto>.Ok(dto));
+    }
+
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier, RoleConstants.Customer)]
+    [HttpGet("{id:guid}/qr")]
+    public async Task<ActionResult<ApiResponse<QrPaymentInfoDto>>> GetOrderQr(Guid id, CancellationToken cancellationToken = default)
+    {
+        int? customerScopeId = null;
+        var isCustomerOnly = User.Identity?.IsAuthenticated == true &&
+                             User.IsInRole(RoleConstants.Customer) &&
+                             !User.IsInRole(RoleConstants.Admin) &&
+                             !User.IsInRole(RoleConstants.Cashier);
+
+        if (isCustomerOnly)
+        {
+            customerScopeId = await ResolveCurrentCustomerIdAsync(cancellationToken);
+        }
+
+        var result = await _orchestrationService.GetOrderQrPaymentAsync(id, customerScopeId, isCustomerOnly, cancellationToken);
+        if (!result.Success)
+        {
+            if (result.Message.Contains("quyền", StringComparison.OrdinalIgnoreCase))
+                return StatusCode(403, result);
+            if (result.Message.Contains("Không tìm thấy", StringComparison.OrdinalIgnoreCase))
+                return NotFound(result);
+            return BadRequest(result);
+        }
+
+        return Ok(result);
     }
 
     [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier, RoleConstants.Customer)]
@@ -235,7 +263,26 @@ public class OrdersController : ControllerBase
             ?? "Thu Ngân";
 
         var result = await _orchestrationService.ProcessOrderCheckoutAsync(request, username, cancellationToken);
+        if (!result.Success)
+        {
+            return BadRequest(result);
+        }
 
+        return Ok(result);
+    }
+
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier)]
+    [HttpPost("{id:guid}/confirm-payment")]
+    public async Task<ActionResult<ApiResponse<OrderDto>>> ConfirmPayment(
+        Guid id,
+        [FromBody] ConfirmPaymentRequestDto? request,
+        CancellationToken cancellationToken = default)
+    {
+        var username = User.FindFirstValue(ClaimTypes.Name)
+            ?? User.FindFirstValue("username")
+            ?? "Thu Ngân";
+
+        var result = await _orchestrationService.ConfirmPaymentAsync(id, request, username, cancellationToken);
         if (!result.Success)
         {
             return BadRequest(result);
@@ -261,47 +308,74 @@ public class OrdersController : ControllerBase
         return Ok(result);
     }
 
-    // Thống kê doanh thu theo kỳ cho ReportService (chỉ tính đơn Confirmed/Completed và Paid)
-    [InternalOrRoles(RoleConstants.Admin)]
+    [InternalOrRoles(RoleConstants.Admin, RoleConstants.Cashier)]
     [HttpGet("stats/revenue")]
-    public async Task<ActionResult<ApiResponse<List<RevenueStatDto>>>> GetRevenueStats(
+    public async Task<ActionResult<ApiResponse<List<RevenueBreakdownStatDto>>>> GetRevenueStats(
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
         [FromQuery] string groupBy = "day",
+        [FromQuery] string? createdBy = null,
         CancellationToken cancellationToken = default)
     {
         if (!DateRangeHelper.TryNormalizeUtcRange(fromDate, toDate, out var fromUtc, out var toExclusiveUtc, out var dateError))
         {
-            return BadRequest(ApiResponse<List<RevenueStatDto>>.Fail(dateError!));
+            return BadRequest(ApiResponse<List<RevenueBreakdownStatDto>>.Fail(dateError!));
         }
 
         var mode = groupBy.Trim().ToLowerInvariant();
         if (mode is not ("day" or "week" or "month" or "year"))
         {
-            return BadRequest(ApiResponse<List<RevenueStatDto>>.Fail("Tham số groupBy chỉ hỗ trợ: day, week, month, year."));
+            return BadRequest(ApiResponse<List<RevenueBreakdownStatDto>>.Fail("Tham số groupBy chỉ hỗ trợ: day, week, month, year."));
         }
 
-        var validOrders = await BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc)
-            .Select(o => new { o.CreatedAt, o.SubTotal, o.DiscountAmount, o.TotalAmount })
+        var query = BuildValidPaidOrdersQuery(fromUtc, toExclusiveUtc)
+            .Include(o => o.Payments)
+            .AsQueryable();
+
+        var isAdmin = User.Identity?.IsAuthenticated == true && User.IsInRole(RoleConstants.Admin);
+        if (!isAdmin)
+        {
+            var currentUser = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("username");
+            if (!string.IsNullOrWhiteSpace(currentUser))
+            {
+                query = query.Where(o => o.CreatedBy == currentUser);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(createdBy))
+        {
+            query = query.Where(o => o.CreatedBy == createdBy.Trim());
+        }
+
+        var validOrders = await query
+            .Select(o => new
+            {
+                o.CreatedAt,
+                o.SubTotal,
+                o.DiscountAmount,
+                o.TotalAmount,
+                Methods = o.Payments.Where(p => p.Status == "Success").Select(p => p.PaymentMethod).ToList()
+            })
             .ToListAsync(cancellationToken);
 
         var grouped = validOrders
             .GroupBy(o => FormatPeriod(o.CreatedAt, mode))
             .OrderBy(g => g.Key)
-            .Select(g => new RevenueStatDto
+            .Select(g => new RevenueBreakdownStatDto
             {
                 Period = g.Key,
                 OrderCount = g.Count(),
                 GrossAmount = g.Sum(x => x.SubTotal),
                 DiscountAmount = g.Sum(x => x.DiscountAmount),
-                Revenue = g.Sum(x => x.TotalAmount)
+                Revenue = g.Sum(x => x.TotalAmount),
+                CashRevenue = g.Where(x => x.Methods.Contains("Cash")).Sum(x => x.TotalAmount),
+                BankingRevenue = g.Where(x => x.Methods.Contains("Banking")).Sum(x => x.TotalAmount),
+                CardRevenue = g.Where(x => x.Methods.Contains("Card")).Sum(x => x.TotalAmount)
             })
             .ToList();
 
-        return Ok(ApiResponse<List<RevenueStatDto>>.Ok(grouped));
+        return Ok(ApiResponse<List<RevenueBreakdownStatDto>>.Ok(grouped));
     }
 
-    // Thống kê sản phẩm bán chạy cho ReportService
     [InternalOrRoles(RoleConstants.Admin)]
     [HttpGet("stats/best-selling")]
     public async Task<ActionResult<ApiResponse<List<BestSellingStatDto>>>> GetBestSellingStats(
@@ -328,7 +402,7 @@ public class OrdersController : ControllerBase
                 ProductName = g.Select(x => x.ProductName).FirstOrDefault() ?? string.Empty,
                 QuantitySold = g.Sum(x => x.Quantity),
                 Revenue = g.Sum(x => x.UnitPrice * x.Quantity),
-                CostAmount = null // OrderDetails chưa lưu giá vốn tại thời điểm bán
+                CostAmount = null
             })
             .OrderByDescending(x => x.QuantitySold)
             .ThenByDescending(x => x.Revenue)
@@ -338,7 +412,6 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponse<List<BestSellingStatDto>>.Ok(items));
     }
 
-    // Thống kê tần suất & chi tiêu theo khách hàng cho ReportService
     [InternalOrRoles(RoleConstants.Admin)]
     [HttpGet("stats/customers")]
     public async Task<ActionResult<ApiResponse<CustomerOrderStatsResponseDto>>> GetCustomerStats(
@@ -379,27 +452,24 @@ public class OrdersController : ControllerBase
             .AsNoTracking()
             .Where(o => (o.Status == "Confirmed" || o.Status == "Completed") && o.PaymentStatus == "Paid");
 
-        if (fromUtc.HasValue)
-        {
-            query = query.Where(o => o.CreatedAt >= fromUtc.Value);
-        }
-
-        if (toExclusiveUtc.HasValue)
-        {
-            query = query.Where(o => o.CreatedAt < toExclusiveUtc.Value);
-        }
+        if (fromUtc.HasValue) query = query.Where(o => o.CreatedAt >= fromUtc.Value);
+        if (toExclusiveUtc.HasValue) query = query.Where(o => o.CreatedAt < toExclusiveUtc.Value);
 
         return query;
     }
 
-    private static string FormatPeriod(DateTime utcDate, string mode) => mode switch
+    private static string FormatPeriod(DateTime utcDate, string mode)
     {
-        "day" => utcDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        "week" => $"{ISOWeek.GetYear(utcDate)}-W{ISOWeek.GetWeekOfYear(utcDate):D2}",
-        "month" => utcDate.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-        "year" => utcDate.ToString("yyyy", CultureInfo.InvariantCulture),
-        _ => utcDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-    };
+        var vnTime = DateTime.SpecifyKind(utcDate, DateTimeKind.Utc) + VietnamUtcOffset;
+        return mode switch
+        {
+            "day" => vnTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            "week" => $"{ISOWeek.GetYear(vnTime)}-W{ISOWeek.GetWeekOfYear(vnTime):D2}",
+            "month" => vnTime.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+            "year" => vnTime.ToString("yyyy", CultureInfo.InvariantCulture),
+            _ => vnTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        };
+    }
 
     private async Task<int?> ResolveCurrentCustomerIdAsync(CancellationToken cancellationToken = default)
     {

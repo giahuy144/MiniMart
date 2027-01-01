@@ -22,8 +22,54 @@ export interface OrderPaymentApiDto {
   paymentMethod: OrderPaymentMethod | string;
   amount: number;
   transactionReference: string;
+  cardLast4?: string | null;
+  cardBrand?: string | null;
+  providerCode?: string | null;
   status: string;
   paymentTime: string;
+  confirmedAt?: string | null;
+}
+
+export interface CardPaymentInfoRequest {
+  cardLast4?: string;
+  cardBrand?: string;
+  authCode?: string;
+}
+
+export interface QrPaymentInfoDto {
+  orderId: string;
+  orderNumber: string;
+  amount: number;
+  currency: string;
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+  addInfo: string;
+  qrQuickLinkUrl: string;
+  paymentStatus: string;
+}
+
+export interface ConfirmPaymentRequest {
+  transactionReference?: string;
+  note?: string;
+}
+
+export interface RevenueBreakdownStatDto {
+  period: string;
+  orderCount: number;
+  grossAmount: number;
+  discountAmount: number;
+  revenue: number;
+  cashRevenue: number;
+  bankingRevenue: number;
+  cardRevenue: number;
+}
+
+export interface RevenueStatsQuery {
+  fromDate?: string;
+  toDate?: string;
+  groupBy?: 'day' | 'week' | 'month' | 'year';
+  createdBy?: string;
 }
 
 export interface OrderApiDto {
@@ -51,6 +97,8 @@ export interface CreateOrderApiRequest {
   customerPhone?: string | null;
   promotionCode?: string | null;
   paymentMethod: OrderPaymentMethod;
+  transactionReference?: string | null;
+  cardInfo?: CardPaymentInfoRequest | null;
   redeemPoints?: number | null;
   notes?: string;
   items: Array<{
@@ -86,9 +134,6 @@ export function mapOrderStatusLabel(status: string): 'Hoàn thành' | 'Đang x�
 /**
  * Service gọi API thật của OrderService qua API Gateway (`/api/orders`).
  * Chỉ sử dụng khi `environment.demoMode === false`.
- *
- * Lưu ý quan trọng: `POST /api/orders` đã TỰ trừ kho, tính & ghi nhận mã khuyến mãi,
- * đổi/cộng điểm khách hàng và tạo payment. Frontend KHÔNG gọi thêm các endpoint đó.
  */
 @Injectable({ providedIn: 'root' })
 export class OrderApiService {
@@ -113,6 +158,25 @@ export class OrderApiService {
 
   createOrder(payload: CreateOrderApiRequest): Observable<ApiResponse<OrderApiDto>> {
     return this.http.post<ApiResponse<OrderApiDto>>(this.baseUrl, payload);
+  }
+
+  getOrderQr(id: string): Observable<ApiResponse<QrPaymentInfoDto>> {
+    return this.http.get<ApiResponse<QrPaymentInfoDto>>(`${this.baseUrl}/${encodeURIComponent(id)}/qr`);
+  }
+
+  confirmPayment(id: string, payload: ConfirmPaymentRequest = {}): Observable<ApiResponse<OrderApiDto>> {
+    return this.http.post<ApiResponse<OrderApiDto>>(
+      `${this.baseUrl}/${encodeURIComponent(id)}/confirm-payment`,
+      payload,
+    );
+  }
+
+  getRevenueStats(query: RevenueStatsQuery = {}): Observable<ApiResponse<RevenueBreakdownStatDto[]>> {
+    let params = new HttpParams().set('groupBy', query.groupBy ?? 'day');
+    if (query.fromDate?.trim()) params = params.set('fromDate', query.fromDate.trim());
+    if (query.toDate?.trim()) params = params.set('toDate', query.toDate.trim());
+    if (query.createdBy?.trim()) params = params.set('createdBy', query.createdBy.trim());
+    return this.http.get<ApiResponse<RevenueBreakdownStatDto[]>>(`${this.baseUrl}/stats/revenue`, { params });
   }
 
   cancelOrder(id: string, reason = 'Hủy đơn từ giao diện quản lý'): Observable<ApiResponse<OrderApiDto>> {

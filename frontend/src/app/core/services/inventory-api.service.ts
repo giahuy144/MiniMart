@@ -123,6 +123,15 @@ export interface CreateImportReceiptApiRequest {
   }>;
 }
 
+export interface PublicProductAvailabilityApiDto {
+  productId: number;
+  availableQuantity: number;
+  inStock: boolean;
+  discountPercent: number;
+  discountQuantity: number;
+  earliestExpiryDate: string | null;
+}
+
 /**
  * Service gọi API thật của InventoryService qua API Gateway (`/api/inventory`).
  * Chỉ sử dụng khi `environment.demoMode === false`.
@@ -132,6 +141,12 @@ export class InventoryApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/api/inventory`;
 
+    getPublicAvailability(): Observable<ApiResponse<PublicProductAvailabilityApiDto[]>> {
+    return this.http.get<ApiResponse<PublicProductAvailabilityApiDto[]>>(
+      `${this.baseUrl}/public/availability`,
+    );
+  }
+  
   getStock(lowStockOnly = false, search = ''): Observable<ApiResponse<StockApiDto[]>> {
     let params = new HttpParams();
     if (lowStockOnly) params = params.set('lowStockOnly', 'true');

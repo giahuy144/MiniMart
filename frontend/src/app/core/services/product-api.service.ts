@@ -19,6 +19,7 @@ export interface ProductApiDto {
   supplierId?: number | null;
   supplierName?: string | null;
   status: string;
+  expiryDate?: string | null;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -48,6 +49,22 @@ export interface CreateProductApiRequest {
   imageUrl: string;
   categoryId: number;
   supplierId?: number | null;
+  expiryDate?: string | null;
+}
+
+export interface UpdateProductApiRequest {
+  barcode: string;
+  sku: string;
+  name: string;
+  description: string;
+  unit: string;
+  costPrice: number;
+  sellingPrice: number;
+  imageUrl: string;
+  categoryId: number;
+  supplierId?: number | null;
+  status: string;
+  expiryDate?: string | null;
 }
 
 /**
@@ -84,5 +101,13 @@ export class ProductApiService {
 
   createProduct(payload: CreateProductApiRequest): Observable<ApiResponse<ProductApiDto>> {
     return this.http.post<ApiResponse<ProductApiDto>>(this.baseUrl, payload);
+  }
+
+  updateProduct(id: number, payload: UpdateProductApiRequest): Observable<ApiResponse<ProductApiDto>> {
+    return this.http.put<ApiResponse<ProductApiDto>>(`${this.baseUrl}/${id}`, payload);
+  }
+
+  createCategory(payload: { name: string; description?: string }): Observable<ApiResponse<CategoryApiDto>> {
+    return this.http.post<ApiResponse<CategoryApiDto>>(`${environment.apiUrl}/api/categories`, payload);
   }
 }
