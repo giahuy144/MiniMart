@@ -87,14 +87,26 @@
 
 ## 5. Cơ sở dữ liệu & Thứ tự import SQL
 
-Thư mục `backend/database/` hiện có 1 file SQL tổng hợp:
+Thư mục `backend/database/` gồm:
 1. **`backend/database/minimart_dev.sql`**: chứa cấu trúc bảng và dữ liệu mẫu cho các schema (`minimart_dev_auth`, `minimart_dev_product`, `minimart_dev_inventory`, `minimart_dev_promotion`, `minimart_dev_order`, `minimart_dev_customer`).
+2. **`backend/database/migrations/`**: các script SQL idempotent dùng để cập nhật schema cho database MySQL đã tồn tại (do các service dùng `EnsureCreated()` nên không tự thêm cột mới):
+   - `20261224_fix_missing_columns_and_stocks.sql`
+   - `20270101_add_payment_card_qr_columns.sql` — bổ sung 4 cột `CardLast4`, `CardBrand`, `ProviderCode`, `ConfirmedAt` cho bảng `minimart_dev_order.payments` (sau commit `748f9ea` hỗ trợ thanh toán thẻ & VietQR).
 
-Import bằng MySQL CLI hoặc công cụ quản trị (phpMyAdmin / MySQL Workbench / DBeaver):
+Import DB mới bằng MySQL CLI hoặc công cụ quản trị (phpMyAdmin / MySQL Workbench / DBeaver):
 ```powershell
 mysql -u root -p < backend/database/minimart_dev.sql
 ```
-*(Nếu chạy bằng `-DatabaseProvider InMemory`, không cần import MySQL — dữ liệu seed được tạo tự động trong bộ nhớ).*
+
+Cập nhật schema cho DB đã tồn tại (chạy idempotent, an toàn khi chạy lại nhiều lần, **không xóa dữ liệu**):
+```powershell
+# Backup trước khi đổi schema (thay đường dẫn mysqldump theo máy của bạn nếu cần)
+mysqldump -h 127.0.0.1 -P 3306 -u root --routines --triggers --single-transaction --databases minimart_dev_order > minimart_dev_order_backup.sql
+
+# Chạy migration bổ sung 4 cột thanh toán thẻ/QR cho payments
+Get-Content backend/database/migrations/20270101_add_payment_card_qr_columns.sql -Raw | mysql -h 127.0.0.1 -P 3306 -u root minimart_dev_order
+```
+*(Nếu dùng WampServer MySQL 9.1 trên Windows, trỏ trực tiếp tới `C:\wamp64\bin\mysql\mysql9.1.0\bin\mysql.exe` và `mysqldump.exe`. Tránh dùng `mysql.exe` bản XAMPP cũ vì không hỗ trợ plugin `caching_sha2_password` của MySQL 9.1. Nếu chạy bằng `-DatabaseProvider InMemory`, không cần import MySQL — dữ liệu seed được tạo tự động trong bộ nhớ).*
 
 ---
 
