@@ -133,11 +133,15 @@ public class InventoryBatchServiceTests
 
         var service = new InventoryService.Services.InventoryService(context);
         var result = await service.DisposeBatchAsync(
-            batch.Id, "Hết hạn", "DSP-1", CancellationToken.None);
+            batchId: batch.Id,
+            reason: "Hết hạn",
+            createdBy: "test",
+            referenceCode: "DSP-1",
+            cancellationToken: CancellationToken.None);
         var loss = await service.GetDisposalLossAsync(null, null, CancellationToken.None);
 
         Assert.Equal(6, result.Quantity);
-        Assert.Equal(7500m, result.Amount);
+        Assert.Equal(7500m, result.LossAmount);
         Assert.Equal(StockBatchStatus.DISPOSED, batch.Status);
         Assert.Equal(0, (await context.InventoryItems.SingleAsync()).TotalQuantity);
         Assert.Equal(7500m, loss);
@@ -162,10 +166,15 @@ public class InventoryBatchServiceTests
         await context.SaveChangesAsync();
 
         var service = new InventoryService.Services.InventoryService(context);
-        var result = await service.ReturnToSupplierAsync(batch.Id, "RTN-1", CancellationToken.None);
+        var result = await service.ReturnToSupplierAsync(
+            batchId: batch.Id,
+            reason: "Trả nhà cung cấp",
+            createdBy: "test",
+            referenceCode: "RTN-1",
+            cancellationToken: CancellationToken.None);
         var loss = await service.GetDisposalLossAsync(null, null, CancellationToken.None);
 
-        Assert.Equal(10000m, result.Amount);
+        Assert.Equal(10000m, result.LossAmount);
         Assert.Equal(StockBatchStatus.RETURNED_TO_SUPPLIER, batch.Status);
         Assert.Equal(0, (await context.InventoryItems.SingleAsync()).TotalQuantity);
         Assert.Equal(0m, loss);
